@@ -10,6 +10,8 @@ Type, paste or dictate text, pick a voice, and hear it read aloud by a natural o
 
 - 15 natural voices (American and British)
 - Adjustable speed
+- Pause and resume (button or space bar)
+- Lock screen, Control Center and headphone controls (play, pause, stop)
 - Natural pauses: follows punctuation, ignores line breaks inside sentences, and understands abbreviations like *Dr.* and *U.S.*
 - Saved readings: every reading is kept on your device so it replays instantly
 - Download any reading as **WAV** or **MP3**
@@ -30,7 +32,7 @@ Type, paste or dictate text, pick a voice, and hear it read aloud by a natural o
 
 ## How it works
 
-1. Your text is cleaned up and split into sentences (`w.js`).
+1. Your text is cleaned up and split into sentences (`text.js`).
 2. Each sentence is converted to phonemes (pronunciation symbols) with eSpeak NG.
 3. The [Kokoro-82M](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) model (8-bit ONNX version) turns the phonemes into speech using ONNX Runtime Web, inside a Web Worker.
 4. Pauses are added based on punctuation, and the audio is played and saved.
@@ -42,6 +44,9 @@ Type, paste or dictate text, pick a voice, and hear it read aloud by a natural o
 | `index.html` | The page and its interface |
 | `studio.html` | The video maker page (picture or video + voiceover → MP4) |
 | `w.js` | The voice engine (runs in a Web Worker) |
+| `text.js` | Text rules: cleans up text and decides where the voice pauses |
+| `tests/` | Tests: text rules and a syntax check of every script |
+| `package.json` | Only there so `node --test` works; the site needs no install or build |
 | `kokoro.web.js` | kokoro-js 1.2.1, unmodified except that its built-in `phonemize` function is exported |
 | `vocab.json` | Kokoro's phoneme-to-token table, from the model's `tokenizer.json` |
 | `sw.js` | Offline helper (service worker): keeps the site's files so it opens without internet |
@@ -50,6 +55,18 @@ Type, paste or dictate text, pick a voice, and hear it read aloud by a natural o
 | `fonts/` | Inter and Sora fonts (SIL Open Font License) |
 
 When you change any site file, bump `SHELL` in `sw.js` (for example `narrator-shell-v2`) so returning visitors get the new version.
+
+## Tests
+
+The text rules (abbreviations, decimals, paragraphs, pauses) have tests. With Node 18 or newer, run this in the project folder:
+
+```
+node --test
+```
+
+Nothing to install. They check the text rules and that no script in the site has a syntax error.
+
+GitHub also runs them automatically on every push and pull request (`.github/workflows/tests.yml`). A green check or red X appears next to each commit; click a red X to see which test failed.
 
 ## Run it yourself
 

@@ -104,6 +104,7 @@ canvas{width:100%;height:70px;display:block;border-radius:12px;background:light-
     <canvas id="meter" aria-hidden="true"></canvas>
     <div class="btns">
       <button class="go" id="go">Speak</button>
+      <button class="ghost" id="pause" disabled aria-keyshortcuts="Space">Pause</button>
       <button class="ghost" id="stop">Stop</button>
       <button class="ghost" id="again" disabled>Replay</button>
     </div>
@@ -170,7 +171,7 @@ dialog ul{margin:0 0 16px;padding-left:20px;display:grid;gap:6px}
 <script type="module">
 {
 const $ = id => document.getElementById(id);
-const go = $('go'), stopB = $('stop'), again = $('again'), st = $('status'), fill = $('fill'), bar = $('bar'), au = $('au');
+const go = $('go'), stopB = $('stop'), again = $('again'), st = $('status'), fill = $('fill'), bar = $('bar'), au = $('au'), pauseB = $('pause');
 const HF = 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/';
 const MODEL_URL = HF + 'onnx/model_quantized.onnx', CACHE = 'narrator-model-v1', CLIP_CACHE = 'narrator-clips-v1';
 const RATE = 24000, CLIPS = new URL('./clip/', location.href).href;
@@ -179,7 +180,7 @@ const MB = n => (n / 1048576).toFixed(0) + ' MB';
 
 const worker = new Worker(new URL('./w.js', import.meta.url), { type: 'module' });
 let ready = false, loadStarted = false, cur = 0, genDone = false, frac = 0, genStart = 0;
-let queue = [], parts = [], pending = [], playing = null, lastFull = null;
+let queue = [], parts = [], pending = [], playing = null, lastFull = null, paused = false, nowText = '';
 const mem = new Map();
 const say = m => st.textContent = m;
 
@@ -240,13 +241,65 @@ function playNext() {
   if (!queue.length && pending.length) { const pcm = join(pending); pending = []; queue.push({ url: URL.createObjectURL(wav(pcm)), pcm }); }
   playing = queue.shift() || null;
   if (!playing) { if (genDone || !cur) finish(); else say('Creating your voice…'); return; }
-  creating(false);
+  creating(false); pauseB.disabled = false;
   au.src = playing.url;
+  if (paused) return; // keep the next part ready; Resume starts it
   au.play().catch(() => say('Tap Speak again to play (the browser blocked sound).'));
 }
 au.addEventListener('ended', () => { if (playing) playNext(); });
-function finish() { creating(false); if (cur && genDone) say(`Done. ${Math.round(parts.reduce((a, p) => a + p.length, 0) / RATE)} seconds of speech, saved below.`); }
-function halt() { queue.forEach(q => URL.revokeObjectURL(q.url)); queue = []; pending = []; playing = null; au.pause(); try { speechSynthesis.cancel(); } catch (e) {} }
+function finish() { creating(false); setPaused(false); pauseB.disabled = true; media('none'); if (cur && genDone) say(`Done. ${Math.round(parts.reduce((a, p) => a + p.length, 0) / RATE)} seconds of speech, saved below.`); else if (!cur && lastFull) say('Finished.'); }
+function halt() { queue.forEach(q => URL.revokeObjectURL(q.url)); queue = []; pending = []; playing = null; au.pause(); setPaused(false); pauseB.disabled = true; media('none'); try { speechSynthesis.cancel(); } catch (e) {} }
+
+// ---------- pause and resume ----------
+function setPaused(on) { paused = on; pauseB.textContent = on ? 'Resume' : 'Pause'; pauseB.setAttribute('aria-pressed', String(on)); }
+function pauseNow() {
+  if (paused || pauseB.disabled) return;
+  setPaused(true); au.pause(); media('paused');
+  say(cur && !genDone ? 'Paused. The rest is still being created. Press Resume or the space bar to continue.' : 'Paused. Press Resume or the space bar to continue.');
+}
+function resumeNow() {
+  if (!paused) return;
+  setPaused(false);
+  if (playing) { au.play().catch(() => say('Tap Resume again to play (the browser blocked sound).')); say('Speaking…'); }
+  else if (pending.length || queue.length) playNext();
+  else if (cur && !genDone) say('Creating your voice…');
+}
+const togglePause = () => paused ? resumeNow() : pauseNow();
+pauseB.addEventListener('click', togglePause);
+// Space bar pauses and resumes, except while typing or when a button or control has focus.
+document.addEventListener('keydown', e => {
+  if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest?.('textarea, input, select, button, a, [contenteditable], dialog[open]')) return;
+  if (pauseB.disabled) return;
+  e.preventDefault(); togglePause();
+});
+// Keep the button right when the system pauses or plays the sound (headphones removed, a phone call, Control Center).
+au.addEventListener('pause', () => { if (playing && !au.ended && !paused) { setPaused(true); media('paused'); say('Paused. Press Resume or the space bar to continue.'); } });
+au.addEventListener('play', () => { if (playing) { if (paused) { setPaused(false); say('Speaking…'); } media('playing'); } });
+
+// ---------- lock screen, Control Center and headphone buttons ----------
+const ms = 'mediaSession' in navigator ? navigator.mediaSession : null;
+function media(state) {
+  if (!ms) return;
+  try {
+    if (state === 'playing' && nowText) {
+      const title = nowText.replace(/\s+/g, ' ').trim();
+      ms.metadata = new MediaMetadata({
+        title: title.length > 60 ? title.slice(0, 57).trimEnd() + '…' : title,
+        artist: 'NARRATOR PRO',
+        artwork: [192, 512].map(n => ({ src: new URL(`./icons/icon-${n}.png`, location.href).href, sizes: `${n}x${n}`, type: 'image/png' }))
+      });
+    }
+    ms.playbackState = state;
+    if (state === 'none') ms.metadata = null;
+  } catch (e) {}
+}
+if (ms) {
+  const on = (action, fn) => { try { ms.setActionHandler(action, fn); } catch (e) {} };
+  on('play', () => { if (paused) resumeNow(); else if (!playing && lastFull) again.click(); });
+  on('pause', pauseNow);
+  on('stop', () => stopB.click());
+}
 function setLast(v) {
   if (lastFull?.url) URL.revokeObjectURL(lastFull.url);
   lastFull = { url: URL.createObjectURL(v.blob), pcm: v.pcm, blob: v.blob, key: v.key };
@@ -254,7 +307,7 @@ function setLast(v) {
 }
 async function playSaved(key) {
   const s = await getSaved(key); if (!s) { say('That saved reading is gone.'); return; }
-  halt(); cur = 0; setLast(s); queue = [lastFull]; playNext(); say('Playing the saved reading.');
+  halt(); cur = 0; setLast(s); nowText = index.find(i => i.key === key)?.text || 'Saved reading'; queue = [lastFull]; playNext(); say('Playing the saved reading.');
 }
 function creating(on) {
   go.textContent = on ? 'Creating your voice…' : 'Speak';
@@ -296,7 +349,7 @@ worker.onmessage = e => {
     if (!genStart) genStart = performance.now() - m.ms;
     frac = m.frac; parts.push(m.wav); pending.push(m.wav);
     if (!playing) { if (enoughBuffered()) playNext(); else { say(`Creating your voice… ${Math.round(frac * 100)}%`); fill.style.width = frac * 100 + '%'; } }
-    else say(frac < 1 ? `Speaking… (still creating the rest, ${Math.round(frac * 100)}%)` : 'Speaking…');
+    else if (!paused) say(frac < 1 ? `Speaking… (still creating the rest, ${Math.round(frac * 100)}%)` : 'Speaking…');
   }
   if (m.t === 'done') {
     genDone = true;
@@ -314,6 +367,7 @@ async function speakNow() {
     if (!(await modelSaved())) { $('consent').showModal(); return; }
     startLoad();
   }
+  nowText = text;
   cur = { id: Date.now(), key, text, voice, speed }; parts = []; pending = []; genDone = false; genStart = 0; frac = 0;
   creating(true); if (ready) say('Creating your voice…');
   worker.postMessage({ t: 'speak', id: cur.id, text, voice, speed });
@@ -324,7 +378,7 @@ $('yes').addEventListener('click', () => { $('consent').close(); unlock(); keep(
 function keep() { try { navigator.storage?.persist?.().then(refreshStore, () => {}); } catch (e) {} }
 $('no').addEventListener('click', () => { $('consent').close(); say('No problem. Nothing was downloaded.'); });
 stopB.addEventListener('click', () => { cur = 0; creating(false); worker.postMessage({ t: 'stop' }); halt(); say(ready || !loadStarted ? 'Stopped.' : 'Stopped. The voice is still downloading.'); });
-again.addEventListener('click', () => { unlock(); if (!lastFull) return; halt(); cur = 0; queue = [lastFull]; playNext(); say('Replaying.'); });
+again.addEventListener('click', () => { unlock(); if (!lastFull) return; halt(); cur = 0; nowText = index.find(i => i.key === lastFull.key)?.text || 'Replay'; queue = [lastFull]; playNext(); say('Replaying.'); });
 
 // ---------- downloads ----------
 function save(blob, ext) {
@@ -334,7 +388,8 @@ function save(blob, ext) {
 }
 $('dlwav').addEventListener('click', () => lastFull && save(lastFull.blob, 'wav'));
 let lame = null;
-const loadLame = () => lame || (lame = new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js'; s.onload = () => ok(window.lamejs); s.onerror = () => { lame = null; bad(new Error('MP3 encoder failed to load')); }; document.head.append(s); }));
+// The integrity hash makes the browser refuse the MP3 encoder if the CDN file was ever changed.
+const loadLame = () => lame || (lame = new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js'; s.integrity = 'sha384-xuasJXVcyv3hZq0eYpelEkBC8l4yufatZXDsKuyCU2rqfhDCb+ftuE/mSfZAteiK'; s.crossOrigin = 'anonymous'; s.onload = () => ok(window.lamejs); s.onerror = () => { lame = null; bad(new Error('MP3 encoder failed to load')); }; document.head.append(s); }));
 $('dlmp3').addEventListener('click', async () => {
   if (!lastFull) return;
   const b = $('dlmp3'); b.disabled = true; b.textContent = 'Making MP3…';

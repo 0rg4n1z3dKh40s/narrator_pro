@@ -1,0 +1,22 @@
+# Runs the tests on GitHub every time code is pushed or a pull request is opened.
+# A red X next to a commit or pull request means a test failed; click it to see which one.
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+# The tests only read the code; they need no other access.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test
