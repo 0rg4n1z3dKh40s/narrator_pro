@@ -44,6 +44,11 @@ main{max-width:760px;margin:0 auto;padding:28px 16px 40px;display:grid;gap:18px}
 .tx{position:relative}
 textarea{width:100%;min-height:200px;resize:vertical;border:1px solid var(--line);border-radius:12px;background:transparent;padding:14px 14px 56px;font-size:17px;line-height:1.5}
 .mic{position:absolute;right:10px;bottom:12px;display:flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:14px}
+#reader{border:1px solid var(--line);border-radius:12px;padding:14px 14px 56px;font-size:17px;line-height:1.5;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;position:relative;min-height:200px;cursor:default}
+#reader mark{background:color-mix(in srgb,var(--acc) 26%,transparent);color:inherit;border-radius:4px;box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 26%,transparent)}
+.rhint{position:absolute;left:14px;bottom:14px;font-size:13px;display:none;background:var(--card);padding:2px 6px;border-radius:6px;margin-left:-6px}
+.reading .mic{display:none}
+.reading .rhint{display:block}
 .mic.on{background:var(--acc);border-color:var(--acc);color:#fff;animation:pulse 1.4s ease-in-out infinite}
 .mic svg{width:16px;height:16px}
 .row{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
@@ -71,6 +76,8 @@ canvas{width:100%;height:70px;display:block;border-radius:12px;background:light-
   <section class="card">
     <div class="tx">
       <textarea id="text" aria-label="Text to read aloud" placeholder="Type, paste or dictate anything here… (leave it empty to hear a sample)"></textarea>
+      <div id="reader" hidden tabindex="0" aria-label="The text being read, with the current sentence highlighted"></div>
+      <span class="hint rhint" aria-hidden="true">Press Stop to edit the text.</span>
       <button class="mic" id="mic" hidden aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Dictate</span></button>
     </div>
     <div class="row">
@@ -181,6 +188,7 @@ const MB = n => (n / 1048576).toFixed(0) + ' MB';
 const worker = new Worker(new URL('./w.js', import.meta.url), { type: 'module' });
 let ready = false, loadStarted = false, cur = 0, genDone = false, frac = 0, genStart = 0;
 let queue = [], parts = [], pending = [], playing = null, lastFull = null, paused = false, nowText = '';
+let queued = 0; // samples of the current reading already handed to the player
 const mem = new Map();
 const say = m => st.textContent = m;
 
@@ -217,38 +225,94 @@ function renderSaved() {
     sp.textContent = it.text; sm.textContent = `${vname(it.voice)} · ${it.speed}× · ${it.secs}s`; sp.append(sm);
     const b = document.createElement('button'); b.textContent = 'Play'; b.onclick = () => { unlock(); playSaved(it.key); };
     const x = document.createElement('button'); x.textContent = '✕'; x.setAttribute('aria-label', 'Delete this reading');
-    x.onclick = async () => { index.splice(i, 1); saveIndex(); renderSaved(); mem.delete(it.key); try { (await caches.open(CLIP_CACHE)).delete(CLIPS + hash(it.key) + '.wav'); } catch (e) {} };
+    x.onclick = async () => { index.splice(i, 1); saveIndex(); renderSaved(); mem.delete(it.key); try { const c = await caches.open(CLIP_CACHE); await c.delete(CLIPS + hash(it.key) + '.wav'); await c.delete(CLIPS + hash(it.key) + '.json'); } catch (e) {} };
     li.append(sp, b, x); ul.append(li);
   });
 }
 async function getSaved(key) {
   if (mem.has(key)) return mem.get(key);
-  try { const r = await (await caches.open(CLIP_CACHE)).match(CLIPS + hash(key) + '.wav'); if (r) { const blob = await r.blob(); const v = { blob, pcm: await toPcm(blob), key }; mem.set(key, v); return v; } } catch (e) {}
+  try {
+    const c = await caches.open(CLIP_CACHE), r = await c.match(CLIPS + hash(key) + '.wav');
+    if (r) {
+      const blob = await r.blob(), v = { blob, pcm: await toPcm(blob), key };
+      // The text and highlight timings sit next to the audio. Readings saved before highlighting have none.
+      try { const j = await c.match(CLIPS + hash(key) + '.json'); if (j) Object.assign(v, await j.json()); } catch (e) {}
+      mem.set(key, v); return v;
+    }
+  } catch (e) {}
   return null;
 }
 async function putSaved(c, pcm) {
-  const blob = wav(pcm), v = { blob, pcm, key: c.key }; mem.set(c.key, v);
-  try { await (await caches.open(CLIP_CACHE)).put(CLIPS + hash(c.key) + '.wav', new Response(blob)); } catch (e) {}
+  const blob = wav(pcm), v = { blob, pcm, key: c.key, text: c.text, marks: c.marks }; mem.set(c.key, v);
+  try {
+    const cache = await caches.open(CLIP_CACHE);
+    await cache.put(CLIPS + hash(c.key) + '.wav', new Response(blob));
+    if (c.marks?.length) await cache.put(CLIPS + hash(c.key) + '.json', new Response(JSON.stringify({ text: c.text, marks: c.marks }), { headers: { 'Content-Type': 'application/json' } }));
+  } catch (e) {}
   index = [{ key: c.key, text: c.text.slice(0, 200), voice: c.voice, speed: c.speed, secs: Math.round(pcm.length / RATE) }, ...index.filter(i => i.key !== c.key)].slice(0, 30);
   saveIndex(); renderSaved(); return v;
 }
 renderSaved();
 
+// ---------- reading view: the text being read, with the current sentence highlighted ----------
+// marks are [start, end, sample]: the sentence at text.slice(start, end) begins at that sample of the reading.
+const reader = $('reader'), tx = $('text');
+let rd = null; // { text, marks, els, idx }
+function showReader(text, marks) {
+  if (!marks?.length || rd?.marks === marks) return;
+  if (!rd) { reader.style.height = tx.offsetHeight + 'px'; tx.hidden = true; reader.hidden = false; reader.parentElement.classList.add('reading'); reader.scrollTop = 0; }
+  rd = { text, marks, els: [], idx: -1 };
+  renderReader();
+}
+function renderReader() {
+  const f = document.createDocumentFragment(); let pos = 0;
+  rd.els = rd.marks.map(([a, b]) => {
+    if (a > pos) f.append(rd.text.slice(pos, a));
+    const el = document.createElement('span'); el.textContent = rd.text.slice(a, b); f.append(el); pos = b; return el;
+  });
+  f.append(rd.text.slice(pos));
+  reader.replaceChildren(f);
+  const i = rd.idx; rd.idx = -1; highlight(i);
+}
+function hideReader() {
+  if (!rd) return;
+  rd = null; reader.hidden = true; reader.replaceChildren(); tx.hidden = false; reader.parentElement.classList.remove('reading');
+}
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function highlight(i) {
+  if (!rd || i === rd.idx) return;
+  const old = rd.els[rd.idx]; if (old?.firstChild?.nodeName === 'MARK') old.replaceChildren(old.firstChild.textContent);
+  rd.idx = i; const el = rd.els[i]; if (!el) return;
+  const m = document.createElement('mark'); m.textContent = el.textContent; el.replaceChildren(m);
+  // keep the sentence in view, about a third of the way down
+  const top = el.offsetTop, bottom = top + el.offsetHeight;
+  if (top < reader.scrollTop || bottom > reader.scrollTop + reader.clientHeight - 48) reader.scrollTo({ top: Math.max(0, top - reader.clientHeight / 3), behavior: calm.matches ? 'auto' : 'smooth' });
+}
+// Called every frame: find the sentence at the current playback position.
+function follow() {
+  if (!rd || !playing) return;
+  const at = (playing.from || 0) + au.currentTime * RATE, ms = rd.marks;
+  let lo = 0, hi = ms.length - 1, i = -1;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (ms[mid][2] <= at) { i = mid; lo = mid + 1; } else hi = mid - 1; }
+  highlight(i);
+}
+
 // ---------- playback through <audio>, so it plays even when an iPhone is on silent ----------
 function unlock() { if (!playing) { au.src = silent; au.play().catch(() => {}); } }
 function playNext() {
   if (playing && playing.url !== lastFull?.url) URL.revokeObjectURL(playing.url);
-  if (!queue.length && pending.length) { const pcm = join(pending); pending = []; queue.push({ url: URL.createObjectURL(wav(pcm)), pcm }); }
+  if (!queue.length && pending.length) { const pcm = join(pending); pending = []; queue.push({ url: URL.createObjectURL(wav(pcm)), pcm, from: queued }); queued += pcm.length; }
   playing = queue.shift() || null;
   if (!playing) { if (genDone || !cur) finish(); else say('Creating your voice…'); return; }
   creating(false); pauseB.disabled = false;
+  if (cur) showReader(cur.text, cur.marks); else if (playing.marks) showReader(playing.text, playing.marks);
   au.src = playing.url;
   if (paused) return; // keep the next part ready; Resume starts it
   au.play().catch(() => say('Tap Speak again to play (the browser blocked sound).'));
 }
 au.addEventListener('ended', () => { if (playing) playNext(); });
-function finish() { creating(false); setPaused(false); pauseB.disabled = true; media('none'); if (cur && genDone) say(`Done. ${Math.round(parts.reduce((a, p) => a + p.length, 0) / RATE)} seconds of speech, saved below.`); else if (!cur && lastFull) say('Finished.'); }
-function halt() { queue.forEach(q => URL.revokeObjectURL(q.url)); queue = []; pending = []; playing = null; au.pause(); setPaused(false); pauseB.disabled = true; media('none'); try { speechSynthesis.cancel(); } catch (e) {} }
+function finish() { creating(false); setPaused(false); hideReader(); pauseB.disabled = true; media('none'); if (cur && genDone) say(`Done. ${Math.round(parts.reduce((a, p) => a + p.length, 0) / RATE)} seconds of speech, saved below.`); else if (!cur && lastFull) say('Finished.'); }
+function halt() { queue.forEach(q => URL.revokeObjectURL(q.url)); queue = []; pending = []; queued = 0; playing = null; hideReader(); au.pause(); setPaused(false); pauseB.disabled = true; media('none'); try { speechSynthesis.cancel(); } catch (e) {} }
 
 // ---------- pause and resume ----------
 function setPaused(on) { paused = on; pauseB.textContent = on ? 'Resume' : 'Pause'; pauseB.setAttribute('aria-pressed', String(on)); }
@@ -302,7 +366,7 @@ if (ms) {
 }
 function setLast(v) {
   if (lastFull?.url) URL.revokeObjectURL(lastFull.url);
-  lastFull = { url: URL.createObjectURL(v.blob), pcm: v.pcm, blob: v.blob, key: v.key };
+  lastFull = { url: URL.createObjectURL(v.blob), pcm: v.pcm, blob: v.blob, key: v.key, text: v.text, marks: v.marks, from: 0 };
   again.disabled = $('dlwav').disabled = $('dlmp3').disabled = $('studio').disabled = false;
 }
 async function playSaved(key) {
@@ -347,6 +411,8 @@ worker.onmessage = e => {
   if (!cur || m.id !== cur.id) return;
   if (m.t === 'audio') {
     if (!genStart) genStart = performance.now() - m.ms;
+    const base = parts.reduce((a, p) => a + p.length, 0), add = (m.marks || []).map(([a, b, at]) => [a, b, base + at]);
+    cur.marks.push(...add); if (rd && add.length) renderReader(); // the reader shares cur.marks
     frac = m.frac; parts.push(m.wav); pending.push(m.wav);
     if (!playing) { if (enoughBuffered()) playNext(); else { say(`Creating your voice… ${Math.round(frac * 100)}%`); fill.style.width = frac * 100 + '%'; } }
     else if (!paused) say(frac < 1 ? `Speaking… (still creating the rest, ${Math.round(frac * 100)}%)` : 'Speaking…');
@@ -368,7 +434,7 @@ async function speakNow() {
     startLoad();
   }
   nowText = text;
-  cur = { id: Date.now(), key, text, voice, speed }; parts = []; pending = []; genDone = false; genStart = 0; frac = 0;
+  cur = { id: Date.now(), key, text, voice, speed, marks: [] }; parts = []; pending = []; genDone = false; genStart = 0; frac = 0;
   creating(true); if (ready) say('Creating your voice…');
   worker.postMessage({ t: 'speak', id: cur.id, text, voice, speed });
 }
@@ -469,6 +535,7 @@ function draw() {
     if (pcm) { const s = at - (n - 1 - i) * win; if (s >= 0 && s < pcm.length) { let sum = 0; for (let j = s; j < Math.min(s + win, pcm.length); j += 4) sum += pcm[j] * pcm[j]; v = Math.min(1, Math.sqrt(sum / (win / 4)) * 4); } }
     const bh = Math.max(3, v * (h - 10)); g.fillRect(i * bw + 2, (h - bh) / 2, bw - 4, bh);
   }
+  follow();
   requestAnimationFrame(draw);
 }
 draw();

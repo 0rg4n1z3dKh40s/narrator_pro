@@ -88,7 +88,11 @@ async function speak(id, text, vname, speed) {
       if (!toks.length) continue;
       if (cur && !cur.soft && cur.toks.length + 1 + toks.length <= MAXTOK) {
         cur.toks.push(vocab[' '], ...toks); cur.text += ' ' + s.text; cur.soft = s.soft; cur.chars += s.text.length;
-      } else { if (cur) groups.push(cur); cur = { toks: toks.slice(0, 510), text: s.text, soft: s.soft, chars: s.text.length }; }
+        cur.spans.push({ start: s.start, end: s.end, n: toks.length + 1 });
+      } else {
+        if (cur) groups.push(cur);
+        cur = { toks: toks.slice(0, 510), text: s.text, soft: s.soft, chars: s.text.length, spans: [{ start: s.start, end: s.end, n: Math.min(toks.length, 510) }] };
+      }
     }
     if (cur) { cur.paraEnd = pi < paras.length - 1; groups.push(cur); }
   }
@@ -109,7 +113,12 @@ async function speak(id, text, vname, speed) {
     const gap = i === groups.length - 1 ? 0 : Math.round(pauseFor(g.text, g.soft, g.paraEnd) / Math.sqrt(speed) * 24000);
     const wav = new Float32Array(voiced.length + gap); wav.set(voiced);
     done += g.chars;
-    postMessage({ t: 'audio', id, wav, ms: performance.now() - t0, frac: done / total }, [wav.buffer]);
+    // For highlighting: where each sentence starts in this audio, as [start, end, sample]. The model
+    // reads a whole group at once, so times inside a group are estimated from each sentence's share
+    // of the pronunciation symbols.
+    const n = g.spans.reduce((a, x) => a + x.n, 0);
+    let seen = 0; const marks = g.spans.map(x => { const at = Math.round(seen / n * voiced.length); seen += x.n; return [x.start, x.end, at]; });
+    postMessage({ t: 'audio', id, wav, marks, ms: performance.now() - t0, frac: done / total }, [wav.buffer]);
   }
   postMessage({ t: 'done', id });
 }
