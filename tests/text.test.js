@@ -86,6 +86,15 @@ test('abbreviation at the end of a sentence', { todo: 'not solvable with simple 
   assert.deepEqual(split('I live in the U.S. Do you?'), [['I live in the U.S.', 'Do you?']]);
 });
 
+test('Markdown: headings and list items are read on their own, links as their text', () => {
+  assert.deepEqual(split('# My Notes\nSome intro here.'), [['My Notes'], ['Some intro here.']]);
+  assert.deepEqual(split('Shopping:\n- milk\n- bread\n* eggs'), [['Shopping:'], ['milk'], ['bread'], ['eggs']]);
+  assert.deepEqual(split('1. Step one\n2) Step two. Then rest.'), [['Step one'], ['Step two.', 'Then rest.']]);
+  assert.deepEqual(split('See [the docs](https://x.io/d) and ![a cat](cat.png) now.'), [['See the docs and a cat now.']]);
+  // ordinary text is not mistaken for Markdown
+  assert.deepEqual(split('It was #1 - by far.\nMore text.'), [['It was 1 - by far.', 'More text.']]);
+});
+
 // For highlighting: each sentence knows where it came from in the original text.
 const sources = text => sentences(text).flat().map(s => text.slice(s.start, s.end));
 

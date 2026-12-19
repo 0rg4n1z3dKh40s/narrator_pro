@@ -2,13 +2,15 @@
 
 **Free, private text-to-speech that runs entirely on your device.**
 
-Type, paste or dictate text, pick a voice, and hear it read aloud by a natural open-source AI voice. Nothing you type is ever sent anywhere.
+Type, paste, dictate or open a text file, pick a voice, and hear it read aloud by a natural open-source AI voice. Nothing you type is ever sent anywhere.
 
 **Try it:** https://0rg4n1z3dkh40s.github.io/narrator_pro/
 
 ## Features
 
 - 15 natural voices (American and British)
+- Open a **.txt** or **.md** file (button or drag and drop, up to 1 MB). The file is read in your browser, not uploaded.
+- Markdown reads naturally: headings and list items get their own pause, list markers aren't read, and links are read as their text
 - Adjustable speed
 - Pause and resume (button or space bar)
 - Follow along: the sentence being read is highlighted and kept in view, also when replaying saved readings

@@ -48,6 +48,8 @@ textarea{width:100%;min-height:200px;resize:vertical;border:1px solid var(--line
 #reader mark{background:color-mix(in srgb,var(--acc) 26%,transparent);color:inherit;border-radius:4px;box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 26%,transparent)}
 .rhint{position:absolute;left:14px;bottom:14px;font-size:13px;display:none;background:var(--card);padding:2px 6px;border-radius:6px;margin-left:-6px}
 .reading .mic{display:none}
+.mic.open{right:auto;left:10px}
+.tx.drag textarea{border:2px dashed var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent)}
 .reading .rhint{display:block}
 .mic.on{background:var(--acc);border-color:var(--acc);color:#fff;animation:pulse 1.4s ease-in-out infinite}
 .mic svg{width:16px;height:16px}
@@ -79,6 +81,8 @@ canvas{width:100%;height:70px;display:block;border-radius:12px;background:light-
       <div id="reader" hidden tabindex="0" aria-label="The text being read, with the current sentence highlighted"></div>
       <span class="hint rhint" aria-hidden="true">Press Stop to edit the text.</span>
       <button class="mic" id="mic" hidden aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Dictate</span></button>
+      <button class="mic open" id="open" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span>Open file</span></button>
+      <input type="file" id="file" accept=".txt,.text,.md,.markdown,text/plain,text/markdown" hidden>
     </div>
     <div class="row">
       <label>Voice
@@ -487,6 +491,36 @@ $('device').addEventListener('click', () => {
   u.rate = +$('speed').value; u.lang = 'en-US';
   u.onend = () => say('That was your device\'s built-in voice.');
   speechSynthesis.speak(u); say('Playing your device\'s built-in voice' + (u.voice ? ` (${u.voice.name})` : '') + '…');
+});
+
+// ---------- open a .txt or .md file (read here in the browser, never uploaded) ----------
+const MAX_FILE = 1024 * 1024; // 1 MB is about 170,000 words, or many hours of speech
+async function openFile(file) {
+  if (!file) return;
+  if (!/\.(txt|text|md|markdown)$/i.test(file.name) && !/^text\/(plain|markdown)/.test(file.type)) { say(`“${file.name}” isn't a text file. You can open .txt and .md files.`); return; }
+  if (file.size > MAX_FILE) { say(`“${file.name}” is over the 1 MB limit for text files. Try a shorter part of it.`); return; }
+  const bytes = await file.arrayBuffer();
+  let text = new TextDecoder('utf-8').decode(bytes);
+  if (text.includes('\uFFFD')) text = new TextDecoder('windows-1252').decode(bytes); // older Windows files
+  if (text.includes('\u0000')) { say(`“${file.name}” doesn't look like plain text.`); return; }
+  if (!text.trim()) { say(`“${file.name}” is empty.`); return; }
+  if (tx.value.trim() && tx.value !== text && !confirm(`Replace the text in the box with “${file.name}”?`)) return;
+  tx.value = text; tx.dispatchEvent(new Event('input')); tx.scrollTop = 0;
+  const words = text.trim().split(/\s+/).length, mins = Math.round(words / 160);
+  say(`Opened “${file.name}”: ${words.toLocaleString()} words` + (mins >= 1 ? `, about ${mins} minute${mins > 1 ? 's' : ''} of speech` : '') + '. Press Speak to hear it.');
+}
+$('open').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', e => { openFile(e.target.files[0]); e.target.value = ''; });
+// Drag and drop a file anywhere on the page (otherwise the browser would leave the page to show the file).
+const hasFile = e => [...(e.dataTransfer?.types || [])].includes('Files');
+const txBox = tx.parentElement;
+addEventListener('dragover', e => { if (!hasFile(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = tx.hidden ? 'none' : 'copy'; txBox.classList.toggle('drag', !tx.hidden); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) txBox.classList.remove('drag'); });
+addEventListener('drop', e => {
+  if (!hasFile(e)) return;
+  e.preventDefault(); txBox.classList.remove('drag');
+  if (tx.hidden) { say('Press Stop first, then drop the file.'); return; }
+  openFile(e.dataTransfer.files[0]);
 });
 
 // ---------- dictation (speech to text) ----------
