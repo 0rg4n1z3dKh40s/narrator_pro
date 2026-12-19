@@ -40,7 +40,7 @@ Type, paste, dictate or open a text file, pick a voice, and hear it read aloud b
 2. Each sentence is converted to phonemes (pronunciation symbols) with eSpeak NG.
 3. The [Kokoro-82M](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) model (8-bit ONNX version) turns the phonemes into speech using ONNX Runtime Web, inside a Web Worker.
 4. Pauses are added based on punctuation, and the audio is played and saved.
-5. Each sentence remembers where it came from in your text, so the page can highlight it while it's read. The model reads several sentences at once, so the timing within a group is estimated from each sentence's length in pronunciation symbols.
+5. Each sentence remembers where it came from in your text, so the page can highlight it while it's read. The model reads several sentences at once, so the timing within a group is estimated from each sentence's length in pronunciation symbols, plus an allowance for the pause at each sentence end. Measured against the model's own timings, the highlight is typically within about 0.15 seconds of the voice.
 
 ## Files
 

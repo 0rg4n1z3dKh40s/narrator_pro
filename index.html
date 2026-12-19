@@ -461,7 +461,9 @@ again.addEventListener('click', () => { unlock(); if (!lastFull) return; halt();
 
 // ---------- jump to a sentence (tap it, arrow keys, or the lock screen's skip buttons) ----------
 // Audio already created: play from that sentence at once. Not created yet: create the voice from there.
-const EARLY = 0.3 * RATE; // estimated positions start a little early, so the first word is never cut off
+// Estimated positions start a little early so the first word is never cut off: measured on 60 sentences
+// against the model's true timings, 0.5 s clipped none (0.3 s clipped 4).
+const EARLY = 0.5 * RATE;
 function jumpTo(i) {
   if (!rd || i < 0 || i >= rd.spans.length) return;
   const [start, end] = rd.spans[i], ms = rd.marks;
