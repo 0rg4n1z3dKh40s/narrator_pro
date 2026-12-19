@@ -85,3 +85,23 @@ test('pause lengths follow punctuation', () => {
 test('abbreviation at the end of a sentence', { todo: 'not solvable with simple rules' }, () => {
   assert.deepEqual(split('I live in the U.S. Do you?'), [['I live in the U.S.', 'Do you?']]);
 });
+
+// For highlighting: each sentence knows where it came from in the original text.
+const sources = text => sentences(text).flat().map(s => text.slice(s.start, s.end));
+
+test('sentences point back to the original text', () => {
+  assert.deepEqual(sources('Dr. Smith met Mrs. Jones. They talked.'), ['Dr. Smith met Mrs. Jones.', 'They talked.']);
+  assert.deepEqual(sources('Visit https://example.com/a.b now. Ok & done.'), ['Visit https://example.com/a.b now.', 'Ok & done.']);
+  assert.deepEqual(sources('  Wraps\r\nhere.\n\n\nNew   para?! Yes...'), ['Wraps\r\nhere.', 'New   para?!', 'Yes...']);
+  // Markdown symbols at the very start are dropped when cleaning, so the highlight starts at the word.
+  assert.deepEqual(sources('**Bold** text. 😀 Emoji first.'), ['Bold** text.', '😀 Emoji first.']);
+});
+
+test('sentence positions are in order and never overlap', () => {
+  const text = 'One... -- two?! Three.\n\n' + 'A long part, '.repeat(40) + 'end.';
+  let last = 0;
+  for (const s of sentences(text).flat()) {
+    assert.ok(s.start >= last && s.end >= s.start && s.end <= text.length, JSON.stringify(s));
+    last = s.end;
+  }
+});

@@ -11,6 +11,7 @@ Type, paste or dictate text, pick a voice, and hear it read aloud by a natural o
 - 15 natural voices (American and British)
 - Adjustable speed
 - Pause and resume (button or space bar)
+- Follow along: the sentence being read is highlighted and kept in view, also when replaying saved readings
 - Lock screen, Control Center and headphone controls (play, pause, stop)
 - Natural pauses: follows punctuation, ignores line breaks inside sentences, and understands abbreviations like *Dr.* and *U.S.*
 - Saved readings: every reading is kept on your device so it replays instantly
@@ -36,6 +37,7 @@ Type, paste or dictate text, pick a voice, and hear it read aloud by a natural o
 2. Each sentence is converted to phonemes (pronunciation symbols) with eSpeak NG.
 3. The [Kokoro-82M](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) model (8-bit ONNX version) turns the phonemes into speech using ONNX Runtime Web, inside a Web Worker.
 4. Pauses are added based on punctuation, and the audio is played and saved.
+5. Each sentence remembers where it came from in your text, so the page can highlight it while it's read. The model reads several sentences at once, so the timing within a group is estimated from each sentence's length in pronunciation symbols.
 
 ## Files
 
