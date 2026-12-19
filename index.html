@@ -388,7 +388,8 @@ function save(blob, ext) {
 }
 $('dlwav').addEventListener('click', () => lastFull && save(lastFull.blob, 'wav'));
 let lame = null;
-const loadLame = () => lame || (lame = new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js'; s.onload = () => ok(window.lamejs); s.onerror = () => { lame = null; bad(new Error('MP3 encoder failed to load')); }; document.head.append(s); }));
+// The integrity hash makes the browser refuse the MP3 encoder if the CDN file was ever changed.
+const loadLame = () => lame || (lame = new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js'; s.integrity = 'sha384-xuasJXVcyv3hZq0eYpelEkBC8l4yufatZXDsKuyCU2rqfhDCb+ftuE/mSfZAteiK'; s.crossOrigin = 'anonymous'; s.onload = () => ok(window.lamejs); s.onerror = () => { lame = null; bad(new Error('MP3 encoder failed to load')); }; document.head.append(s); }));
 $('dlmp3').addEventListener('click', async () => {
   if (!lastFull) return;
   const b = $('dlmp3'); b.disabled = true; b.textContent = 'Making MP3…';
