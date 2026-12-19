@@ -35,6 +35,12 @@ function cleanTracked(text) {
   let t = track(text);
   for (const [re, r] of [
     [/\r\n?/g, '\n'],
+    // Markdown (and pasted lists): headings and list items are read as their own paragraphs,
+    // list markers ("-", "*", "1.") are not read, and a link is read as just its text.
+    [/\n(?=[ \t]*(?:#{1,6}|[-*+]|\d{1,3}[.)])[ \t])/g, '\n\n'],
+    [/^[ \t]*#{1,6}[ \t]+([^\n]*)\n?/gm, '$1\n\n'],
+    [/^[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+/gm, ''],
+    [/!?\[([^\]\n]+)\]\([^)\s]+\)/g, '$1'],
     [/[ \t]+\n/g, '\n'],
     [/\n{2,}/g, '\u2029'],            // blank line = new paragraph
     [/\n/g, ' '],                      // single line break = wrapped line, not a pause
