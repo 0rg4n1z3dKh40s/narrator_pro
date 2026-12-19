@@ -180,6 +180,15 @@ dialog ul{margin:0 0 16px;padding-left:20px;display:grid;gap:6px}
   </div>
 </dialog>
 
+<dialog id="stopdl">
+  <h2>Stop downloading the voice?</h2>
+  <p class="hint" style="margin:0 0 16px">The part already downloaded isn't kept, so pressing Speak later starts the download from the beginning.</p>
+  <div class="btns">
+    <button class="ghost" id="keepdl" autofocus>Keep downloading</button>
+    <button class="go" id="stopdlB">Stop download</button>
+  </div>
+</dialog>
+
 <audio id="au" playsinline preload="auto"></audio>
 <script type="module">
 import { sentences } from './text.js';
@@ -193,7 +202,7 @@ const SAMPLE = "Hi! This is NARRATOR PRO, a free voice that runs right here on y
 const MB = n => (n / 1048576).toFixed(0) + ' MB';
 
 const worker = new Worker(new URL('./w.js', import.meta.url), { type: 'module' });
-let ready = false, loadStarted = false, cur = 0, genDone = false, frac = 0, genStart = 0;
+let ready = false, loadStarted = false, fetching = false, cur = 0, genDone = false, frac = 0, genStart = 0;
 let queue = [], parts = [], pending = [], playing = null, lastFull = null, paused = false, nowText = '';
 let queued = 0; // samples of the current reading already handed to the player
 const mem = new Map();
@@ -387,7 +396,8 @@ async function playSaved(key) {
   halt(); cur = 0; setLast(s); nowText = index.find(i => i.key === key)?.text || 'Saved reading'; queue = [lastFull]; playNext(); say('Playing the saved reading.');
 }
 function creating(on) {
-  go.textContent = on ? 'Creating your voice…' : 'Speak';
+  // While the model downloads, the button says so, and pressing it offers to stop the download.
+  go.textContent = on ? (fetching ? 'Downloading the voice model…' : 'Creating your voice…') : 'Speak';
   go.classList.toggle('busy', on);
   if (on && ready) { bar.hidden = false; fill.style.width = '0%'; } else if (!on && ready) bar.hidden = true;
 }
@@ -410,17 +420,18 @@ async function refreshStore() {
   return has;
 }
 refreshStore();
-function startLoad() { if (loadStarted) return; loadStarted = true; bar.hidden = false; fill.style.width = '0%'; say('Starting download…'); worker.postMessage({ t: 'load' }); }
+function startLoad(download) { if (loadStarted) return; loadStarted = true; fetching = !!download; bar.hidden = false; fill.style.width = '0%'; say('Starting download…'); worker.postMessage({ t: 'load' }); }
 
 worker.onmessage = e => {
   const m = e.data;
   if (m.t === 'progress') {
     fill.style.width = (m.done / m.total * 100).toFixed(1) + '%';
+    if (m.done >= m.total && fetching) { fetching = false; if (cur) creating(true); }
     say(m.done >= m.total ? `Downloaded ${MB(m.total)}. Getting the voice ready…` : `Downloading voice: ${MB(m.done)} of ${MB(m.total)}`);
   }
   if (m.t === 'status') say(m.msg);
-  if (m.t === 'ready') { ready = true; refreshStore(); if (cur) { bar.hidden = false; fill.style.width = '0%'; say('Creating your voice…'); } else { bar.hidden = true; say('Voice ready (88 MB, saved on this device). Press Speak.'); } }
-  if (m.t === 'error') { creating(false); loadStarted = ready; bar.hidden = true; say('Something went wrong: ' + m.msg + '. Check your connection and press Speak to try again.'); }
+  if (m.t === 'ready') { ready = true; fetching = false; refreshStore(); if (cur) { bar.hidden = false; fill.style.width = '0%'; say('Creating your voice…'); } else { bar.hidden = true; say('Voice ready (88 MB, saved on this device). Press Speak.'); } }
+  if (m.t === 'error') { fetching = false; creating(false); loadStarted = ready; bar.hidden = true; say('Something went wrong: ' + m.msg + '. Check your connection and press Speak to try again.'); }
   if (!cur || m.id !== cur.id) return;
   if (m.t === 'audio') {
     if (!genStart) genStart = performance.now() - m.ms;
@@ -451,8 +462,17 @@ async function speakNow() {
   creating(true); if (ready) say('Creating your voice…');
   worker.postMessage({ t: 'speak', id: cur.id, text, voice, speed });
 }
-go.addEventListener('click', () => { unlock(); speakNow(); });
-$('yes').addEventListener('click', () => { $('consent').close(); unlock(); keep(); startLoad(); speakNow(); });
+go.addEventListener('click', () => { if (fetching) { $('stopdl').showModal(); return; } unlock(); speakNow(); });
+$('yes').addEventListener('click', () => { $('consent').close(); unlock(); keep(); startLoad(true); speakNow(); });
+// ---------- stop the model download (asked first, from the Speak button) ----------
+$('keepdl').addEventListener('click', () => $('stopdl').close());
+$('stopdlB').addEventListener('click', () => {
+  $('stopdl').close();
+  if (!fetching) return; // the download finished while the question was open
+  fetching = false; loadStarted = false; cur = 0;
+  worker.postMessage({ t: 'cancel' }); halt(); creating(false); bar.hidden = true;
+  say('Download stopped. Nothing was saved. Press Speak to start again.');
+});
 // Ask the browser not to clear the model when space is low or the site isn't visited for a while (Safari does after ~7 days).
 function keep() { try { navigator.storage?.persist?.().then(refreshStore, () => {}); } catch (e) {} }
 $('no').addEventListener('click', () => { $('consent').close(); say('No problem. Nothing was downloaded.'); });

@@ -13,7 +13,7 @@ const CACHE = 'narrator-model-v1';
 ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
 ort.env.wasm.numThreads = 1;
 
-let session = null, vocab = null, loading = null, job = 0;
+let session = null, vocab = null, loading = null, job = 0, abort = null;
 const voices = {};
 
 async function openCache() { try { return await caches.open(CACHE); } catch (e) { return null; } }
@@ -21,7 +21,8 @@ async function openCache() { try { return await caches.open(CACHE); } catch (e) 
 async function fetchModel(onBytes) {
   const cache = await openCache();
   try { const hit = cache && await cache.match(MODEL_URL); if (hit) { const b = new Uint8Array(await hit.arrayBuffer()); if (b.length === MODEL_SIZE) { onBytes(b.length, b.length); return b; } } } catch (e) {}
-  const res = await fetch(MODEL_URL);
+  abort = new AbortController(); // the page can stop the download ('cancel')
+  const res = await fetch(MODEL_URL, { signal: abort.signal });
   if (!res.ok) throw new Error('Could not download the voice model (' + res.status + ')');
   const total = +res.headers.get('Content-Length') || MODEL_SIZE;
   const out = new Uint8Array(total), reader = res.body.getReader();
@@ -31,6 +32,7 @@ async function fetchModel(onBytes) {
     out.set(value, got); got += value.length; onBytes(got, total);
   }
   const model = got === total ? out : out.slice(0, got);
+  abort = null;
   try { if (cache) await cache.put(MODEL_URL, new Response(model)); } catch (e) {}
   return model;
 }
@@ -48,7 +50,7 @@ function load() {
     session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] });
     model = null;
     postMessage({ t: 'ready' });
-  })().catch(e => { loading = null; postMessage({ t: 'error', msg: String(e && e.message || e) }); throw e; });
+  })().catch(e => { loading = null; abort = null; if (e?.name !== 'AbortError') postMessage({ t: 'error', msg: String(e && e.message || e) }); throw e; });
   return loading;
 }
 
@@ -129,7 +131,8 @@ async function speak(id, text, vname, speed, from = 0) {
 onmessage = e => {
   const m = e.data;
   if (m.t === 'load') load().catch(() => {});
-  if (m.t === 'speak') { job = m.id; speak(m.id, m.text, m.voice, m.speed, m.from || 0).catch(err => postMessage({ t: 'error', msg: String(err && err.message || err) })); }
+  if (m.t === 'speak') { job = m.id; speak(m.id, m.text, m.voice, m.speed, m.from || 0).catch(err => { if (err?.name !== 'AbortError') postMessage({ t: 'error', msg: String(err && err.message || err) }); }); }
   if (m.t === 'stop') job = -1;
+  if (m.t === 'cancel') { job = -1; abort?.abort(); } // stop the model download; nothing partial is kept
   if (m.t === 'unload') { job = -1; try { session?.release(); } catch (e) {} session = null; loading = null; for (const k in voices) delete voices[k]; }
 };
