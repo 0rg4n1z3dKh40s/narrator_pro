@@ -10,6 +10,8 @@ Type, paste or dictate text, pick a voice, and hear it read aloud by a natural o
 
 - 15 natural voices (American and British)
 - Adjustable speed
+- Pause and resume (button or space bar)
+- Lock screen, Control Center and headphone controls (play, pause, stop)
 - Natural pauses: follows punctuation, ignores line breaks inside sentences, and understands abbreviations like *Dr.* and *U.S.*
 - Saved readings: every reading is kept on your device so it replays instantly
 - Download any reading as **WAV** or **MP3**
