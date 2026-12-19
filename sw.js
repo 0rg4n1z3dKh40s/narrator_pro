@@ -2,7 +2,7 @@
 // Keeps the site's own files and the pinned voice-engine files so the site opens and speaks offline.
 // The voice model and voices are cached by w.js itself, so Hugging Face requests pass straight through.
 // When you change any site file, bump SHELL so visitors get a fresh copy of the starter files.
-const SHELL = 'narrator-shell-v6';
+const SHELL = 'narrator-shell-v7';
 const ENGINE = 'narrator-engine-v1'; // pinned CDN files (never change), cleared by the page's Delete button
 const START = ['./', './index.html', './studio.html', './w.js', './text.js', './vocab.json', './fonts/fonts.css', './fonts/inter.woff2', './fonts/sora.woff2', './manifest.webmanifest', './icons/icon-192.png'];
 
