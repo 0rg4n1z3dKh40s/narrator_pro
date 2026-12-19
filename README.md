@@ -45,7 +45,7 @@ Type, paste or dictate text, pick a voice, and hear it read aloud by a natural o
 | `studio.html` | The video maker page (picture or video + voiceover → MP4) |
 | `w.js` | The voice engine (runs in a Web Worker) |
 | `text.js` | Text rules: cleans up text and decides where the voice pauses |
-| `tests/` | Tests for the text rules |
+| `tests/` | Tests: text rules and a syntax check of every script |
 | `package.json` | Only there so `node --test` works; the site needs no install or build |
 | `kokoro.web.js` | kokoro-js 1.2.1, unmodified except that its built-in `phonemize` function is exported |
 | `vocab.json` | Kokoro's phoneme-to-token table, from the model's `tokenizer.json` |
@@ -64,7 +64,9 @@ The text rules (abbreviations, decimals, paragraphs, pauses) have tests. With No
 node --test
 ```
 
-Nothing to install. Run them after changing `text.js`.
+Nothing to install. They check the text rules and that no script in the site has a syntax error.
+
+GitHub also runs them automatically on every push and pull request (`.github/workflows/tests.yml`). A green check or red X appears next to each commit; click a red X to see which test failed.
 
 ## Run it yourself
 
