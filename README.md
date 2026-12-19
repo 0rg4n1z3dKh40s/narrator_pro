@@ -4,7 +4,7 @@
 
 Type, paste or dictate text, pick a voice, and hear it read aloud by a natural open-source AI voice. Nothing you type is ever sent anywhere.
 
-**Try it:** https://c0demachine.github.io/narrator-pro/
+**Try it:** https://0rg4n1z3dkh40s.github.io/narrator_pro/
 
 ## Features
 
