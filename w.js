@@ -70,11 +70,12 @@ function trim(w) {
 }
 
 const MAXTOK = 440;
-async function speak(id, text, vname, speed) {
+async function speak(id, text, vname, speed, from = 0) {
   await load();
   const v = await voice(vname);
   const lang = vname[0] === 'b' ? 'b' : 'a';
-  const paras = sentences(text);
+  // from: start at the sentence the person tapped (a position in text); earlier sentences are skipped.
+  const paras = sentences(text).map(p => p.filter(s => s.start >= from)).filter(p => p.length);
   const total = paras.flat().reduce((a, s) => a + s.text.length, 0) || 1;
 
   // Pack whole sentences of one paragraph together so the model reads them as a flowing passage.
@@ -126,7 +127,7 @@ async function speak(id, text, vname, speed) {
 onmessage = e => {
   const m = e.data;
   if (m.t === 'load') load().catch(() => {});
-  if (m.t === 'speak') { job = m.id; speak(m.id, m.text, m.voice, m.speed).catch(err => postMessage({ t: 'error', msg: String(err && err.message || err) })); }
+  if (m.t === 'speak') { job = m.id; speak(m.id, m.text, m.voice, m.speed, m.from || 0).catch(err => postMessage({ t: 'error', msg: String(err && err.message || err) })); }
   if (m.t === 'stop') job = -1;
   if (m.t === 'unload') { job = -1; try { session?.release(); } catch (e) {} session = null; loading = null; for (const k in voices) delete voices[k]; }
 };

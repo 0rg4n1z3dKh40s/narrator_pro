@@ -45,6 +45,8 @@ main{max-width:760px;margin:0 auto;padding:28px 16px 40px;display:grid;gap:18px}
 textarea{width:100%;min-height:200px;resize:vertical;border:1px solid var(--line);border-radius:12px;background:transparent;padding:14px 14px 56px;font-size:17px;line-height:1.5}
 .mic{position:absolute;right:10px;bottom:12px;display:flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:14px}
 #reader{border:1px solid var(--line);border-radius:12px;padding:14px 14px 56px;font-size:17px;line-height:1.5;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;position:relative;min-height:200px;cursor:default}
+#reader [data-i]{cursor:pointer;border-radius:4px}
+@media (hover:hover){#reader [data-i]:hover{background:color-mix(in srgb,var(--acc2) 12%,transparent)}}
 #reader mark{background:color-mix(in srgb,var(--acc) 26%,transparent);color:inherit;border-radius:4px;box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 26%,transparent)}
 .rhint{position:absolute;left:14px;bottom:14px;font-size:13px;display:none;background:var(--card);padding:2px 6px;border-radius:6px;margin-left:-6px}
 .reading .mic{display:none}
@@ -78,8 +80,8 @@ canvas{width:100%;height:70px;display:block;border-radius:12px;background:light-
   <section class="card">
     <div class="tx">
       <textarea id="text" aria-label="Text to read aloud" placeholder="Type, paste or dictate anything here… (leave it empty to hear a sample)"></textarea>
-      <div id="reader" hidden tabindex="0" aria-label="The text being read, with the current sentence highlighted"></div>
-      <span class="hint rhint" aria-hidden="true">Press Stop to edit the text.</span>
+      <div id="reader" hidden tabindex="0" aria-label="The text being read, with the current sentence highlighted. Use the left and right arrow keys to move between sentences."></div>
+      <span class="hint rhint" aria-hidden="true">Tap a sentence to jump · Stop to edit</span>
       <button class="mic" id="mic" hidden aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Dictate</span></button>
       <button class="mic open" id="open" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span>Open file</span></button>
       <input type="file" id="file" accept=".txt,.text,.md,.markdown,text/plain,text/markdown" hidden>
@@ -180,6 +182,7 @@ dialog ul{margin:0 0 16px;padding-left:20px;display:grid;gap:6px}
 
 <audio id="au" playsinline preload="auto"></audio>
 <script type="module">
+import { sentences } from './text.js';
 {
 const $ = id => document.getElementById(id);
 const go = $('go'), stopB = $('stop'), again = $('again'), st = $('status'), fill = $('fill'), bar = $('bar'), au = $('au'), pauseB = $('pause');
@@ -259,24 +262,24 @@ async function putSaved(c, pcm) {
 renderSaved();
 
 // ---------- reading view: the text being read, with the current sentence highlighted ----------
-// marks are [start, end, sample]: the sentence at text.slice(start, end) begins at that sample of the reading.
+// Every sentence of the text is shown and can be tapped (text.js splits it exactly as the voice worker does).
+// marks are [start, end, sample, exact]: the sentence at text.slice(start, end) begins at that sample of the
+// audio. exact is 1 when the sample is precise (the first sentence of a group the model read in one go)
+// and 0 when it was estimated from the sentence's length.
 const reader = $('reader'), tx = $('text');
-let rd = null; // { text, marks, els, idx }
-function showReader(text, marks) {
+let rd = null; // { text, spans: [[start, end]], els, marks, whole, idx }
+function showReader(text, marks, whole) {
   if (!marks?.length || rd?.marks === marks) return;
+  if (rd && rd.text === text) { rd.marks = marks; return; } // same text, new audio (restarted from a sentence)
   if (!rd) { reader.style.height = tx.offsetHeight + 'px'; tx.hidden = true; reader.hidden = false; reader.parentElement.classList.add('reading'); reader.scrollTop = 0; }
-  rd = { text, marks, els: [], idx: -1 };
-  renderReader();
-}
-function renderReader() {
+  rd = { text, marks, whole, spans: sentences(text).flat().map(x => [x.start, x.end]), els: [], idx: -1 };
   const f = document.createDocumentFragment(); let pos = 0;
-  rd.els = rd.marks.map(([a, b]) => {
-    if (a > pos) f.append(rd.text.slice(pos, a));
-    const el = document.createElement('span'); el.textContent = rd.text.slice(a, b); f.append(el); pos = b; return el;
+  rd.els = rd.spans.map(([a, b], i) => {
+    if (a > pos) f.append(text.slice(pos, a));
+    const el = document.createElement('span'); el.textContent = text.slice(a, b); el.dataset.i = i; f.append(el); pos = b; return el;
   });
-  f.append(rd.text.slice(pos));
+  f.append(text.slice(pos));
   reader.replaceChildren(f);
-  const i = rd.idx; rd.idx = -1; highlight(i);
 }
 function hideReader() {
   if (!rd) return;
@@ -292,13 +295,16 @@ function highlight(i) {
   const top = el.offsetTop, bottom = top + el.offsetHeight;
   if (top < reader.scrollTop || bottom > reader.scrollTop + reader.clientHeight - 48) reader.scrollTo({ top: Math.max(0, top - reader.clientHeight / 3), behavior: calm.matches ? 'auto' : 'smooth' });
 }
+// The last item of a sorted list whose key is <= x (binary search), or -1.
+function lastAtOrBefore(list, x, key) { let lo = 0, hi = list.length - 1, i = -1; while (lo <= hi) { const mid = (lo + hi) >> 1; if (key(list[mid]) <= x) { i = mid; lo = mid + 1; } else hi = mid - 1; } return i; }
+const spanOf = pos => lastAtOrBefore(rd.spans, pos, s => s[0]);
+const nowSample = () => (playing?.from || 0) + au.currentTime * RATE;
 // Called every frame: find the sentence at the current playback position.
 function follow() {
   if (!rd || !playing) return;
-  const at = (playing.from || 0) + au.currentTime * RATE, ms = rd.marks;
-  let lo = 0, hi = ms.length - 1, i = -1;
-  while (lo <= hi) { const mid = (lo + hi) >> 1; if (ms[mid][2] <= at) { i = mid; lo = mid + 1; } else hi = mid - 1; }
-  highlight(i);
+  if (rd.hold) { if (nowSample() < rd.hold.until) return highlight(rd.hold.i); rd.hold = null; }
+  const i = lastAtOrBefore(rd.marks, nowSample(), m => m[2]);
+  highlight(i < 0 ? -1 : spanOf(rd.marks[i][0]));
 }
 
 // ---------- playback through <audio>, so it plays even when an iPhone is on silent ----------
@@ -309,13 +315,14 @@ function playNext() {
   playing = queue.shift() || null;
   if (!playing) { if (genDone || !cur) finish(); else say('Creating your voice…'); return; }
   creating(false); pauseB.disabled = false;
-  if (cur) showReader(cur.text, cur.marks); else if (playing.marks) showReader(playing.text, playing.marks);
+  if (cur) showReader(cur.text, cur.marks); else if (playing.marks) showReader(playing.text, playing.marks, playing.pcm);
   au.src = playing.url;
   if (paused) return; // keep the next part ready; Resume starts it
+  if (cur) say(genDone || frac >= 1 ? 'Speaking…' : `Speaking… (still creating the rest, ${Math.round(frac * 100)}%)`);
   au.play().catch(() => say('Tap Speak again to play (the browser blocked sound).'));
 }
 au.addEventListener('ended', () => { if (playing) playNext(); });
-function finish() { creating(false); setPaused(false); hideReader(); pauseB.disabled = true; media('none'); if (cur && genDone) say(`Done. ${Math.round(parts.reduce((a, p) => a + p.length, 0) / RATE)} seconds of speech, saved below.`); else if (!cur && lastFull) say('Finished.'); }
+function finish() { creating(false); setPaused(false); hideReader(); pauseB.disabled = true; media('none'); if (cur && genDone && cur.partial) say('Done.'); else if (cur && genDone) say(`Done. ${Math.round(parts.reduce((a, p) => a + p.length, 0) / RATE)} seconds of speech, saved below.`); else if (!cur && lastFull) say('Finished.'); }
 function halt() { queue.forEach(q => URL.revokeObjectURL(q.url)); queue = []; pending = []; queued = 0; playing = null; hideReader(); au.pause(); setPaused(false); pauseB.disabled = true; media('none'); try { speechSynthesis.cancel(); } catch (e) {} }
 
 // ---------- pause and resume ----------
@@ -367,6 +374,8 @@ if (ms) {
   on('play', () => { if (paused) resumeNow(); else if (!playing && lastFull) again.click(); });
   on('pause', pauseNow);
   on('stop', () => stopB.click());
+  on('previoustrack', () => step(-1)); // shown as skip buttons on the lock screen and in Control Center
+  on('nexttrack', () => step(1));
 }
 function setLast(v) {
   if (lastFull?.url) URL.revokeObjectURL(lastFull.url);
@@ -415,15 +424,15 @@ worker.onmessage = e => {
   if (!cur || m.id !== cur.id) return;
   if (m.t === 'audio') {
     if (!genStart) genStart = performance.now() - m.ms;
-    const base = parts.reduce((a, p) => a + p.length, 0), add = (m.marks || []).map(([a, b, at]) => [a, b, base + at]);
-    cur.marks.push(...add); if (rd && add.length) renderReader(); // the reader shares cur.marks
+    const base = parts.reduce((a, p) => a + p.length, 0), add = (m.marks || []).map(([a, b, at], j) => [a, b, base + at, j === 0 ? 1 : 0]);
+    cur.marks.push(...add); // the reader shares cur.marks
     frac = m.frac; parts.push(m.wav); pending.push(m.wav);
     if (!playing) { if (enoughBuffered()) playNext(); else { say(`Creating your voice… ${Math.round(frac * 100)}%`); fill.style.width = frac * 100 + '%'; } }
     else if (!paused) say(frac < 1 ? `Speaking… (still creating the rest, ${Math.round(frac * 100)}%)` : 'Speaking…');
   }
   if (m.t === 'done') {
     genDone = true;
-    if (parts.length) putSaved(cur, join(parts)).then(setLast);
+    if (parts.length && !cur.partial) putSaved(cur, join(parts)).then(setLast);
     if (!playing) { if (pending.length) playNext(); else finish(); }
   }
 };
@@ -449,6 +458,64 @@ function keep() { try { navigator.storage?.persist?.().then(refreshStore, () => 
 $('no').addEventListener('click', () => { $('consent').close(); say('No problem. Nothing was downloaded.'); });
 stopB.addEventListener('click', () => { cur = 0; creating(false); worker.postMessage({ t: 'stop' }); halt(); say(ready || !loadStarted ? 'Stopped.' : 'Stopped. The voice is still downloading.'); });
 again.addEventListener('click', () => { unlock(); if (!lastFull) return; halt(); cur = 0; nowText = index.find(i => i.key === lastFull.key)?.text || 'Replay'; queue = [lastFull]; playNext(); say('Replaying.'); });
+
+// ---------- jump to a sentence (tap it, arrow keys, or the lock screen's skip buttons) ----------
+// Audio already created: play from that sentence at once. Not created yet: create the voice from there.
+const EARLY = 0.3 * RATE; // estimated positions start a little early, so the first word is never cut off
+function jumpTo(i) {
+  if (!rd || i < 0 || i >= rd.spans.length) return;
+  const [start, end] = rd.spans[i], ms = rd.marks;
+  const k = ms.findIndex(m => m[0] >= start && m[0] < end);
+  if (k >= 0) {
+    const mk = ms[k]; // never start before the previous sentence's own start
+    playFrom(mk[3] ? mk[2] : Math.max(k ? ms[k - 1][2] : 0, mk[2] - EARLY), i, mk[2]);
+  } else if (cur && cur.text === rd.text) restartFrom(start, i);
+}
+// Rebuild the player's queue from sample `at` of the audio created so far.
+function playFrom(at, i, until = 0) {
+  const all = cur ? join(parts) : rd.whole; if (!all) return;
+  at = Math.max(0, Math.min(Math.round(at), all.length - 1));
+  queue.forEach(q => URL.revokeObjectURL(q.url));
+  if (playing && playing.url !== lastFull?.url) URL.revokeObjectURL(playing.url);
+  const pcm = all.slice(at);
+  queue = [{ url: URL.createObjectURL(wav(pcm)), pcm, from: at, text: rd.text, marks: rd.marks }];
+  if (cur) { pending = []; queued = all.length; } // audio still being created is queued after this
+  rd.hold = { i, until }; // keep the tapped sentence highlighted while the early start plays
+  playing = null; setPaused(false); highlight(i); playNext();
+  say(cur && !genDone ? `Speaking… (still creating the rest, ${Math.round(frac * 100)}%)` : 'Speaking…');
+}
+// The tapped sentence has no audio yet: stop creating and start again from it.
+function restartFrom(start, i) {
+  worker.postMessage({ t: 'stop' });
+  queue.forEach(q => URL.revokeObjectURL(q.url)); queue = [];
+  if (playing && playing.url !== lastFull?.url) URL.revokeObjectURL(playing.url);
+  playing = null; au.pause(); setPaused(false);
+  // partial: this reading doesn't start at the beginning, so it is not saved as the full reading
+  cur = { ...cur, id: Date.now(), marks: [], partial: true }; rd.marks = cur.marks;
+  parts = []; pending = []; queued = 0; genDone = false; genStart = 0; frac = 0;
+  highlight(i); creating(true); say('Creating your voice from the sentence you picked…');
+  worker.postMessage({ t: 'speak', id: cur.id, text: cur.text, voice: cur.voice, speed: cur.speed, from: start });
+}
+// One sentence back or forward. Like a music player, Back first restarts the current sentence
+// if it has been playing for more than 2 seconds.
+function step(dir) {
+  if (!rd) return;
+  const i = Math.max(0, rd.idx);
+  if (dir > 0) return jumpTo(i + 1);
+  const mk = rd.marks.find(m => spanOf(m[0]) === i);
+  jumpTo(playing && mk && nowSample() - mk[2] > 2 * RATE ? i : Math.max(0, i - 1));
+}
+// Left and right arrow keys while reading (not while using the speed slider or another control).
+document.addEventListener('keydown', e => {
+  if (!rd || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.target.closest?.('textarea, input, select, [contenteditable], dialog[open]')) return;
+  e.preventDefault(); unlock(); step(e.key === 'ArrowRight' ? 1 : -1);
+});
+reader.addEventListener('click', e => {
+  const el = e.target.closest('[data-i]');
+  if (!el || !getSelection().isCollapsed) return; // selecting text isn't a tap
+  unlock(); jumpTo(+el.dataset.i);
+});
 
 // ---------- downloads ----------
 function save(blob, ext) {
