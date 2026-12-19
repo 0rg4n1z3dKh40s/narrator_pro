@@ -14,7 +14,8 @@ Type, paste, dictate or open a text file, pick a voice, and hear it read aloud b
 - Adjustable speed
 - Pause and resume (button or space bar)
 - Follow along: the sentence being read is highlighted and kept in view, also when replaying saved readings
-- Lock screen, Control Center and headphone controls (play, pause, stop)
+- Tap any sentence to jump there (or use the left and right arrow keys). Sentences not created yet are created from that point.
+- Lock screen, Control Center and headphone controls (play, pause, stop, and skip one sentence back or forward)
 - Natural pauses: follows punctuation, ignores line breaks inside sentences, and understands abbreviations like *Dr.* and *U.S.*
 - Saved readings: every reading is kept on your device so it replays instantly
 - Download any reading as **WAV** or **MP3**
