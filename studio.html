@@ -5,10 +5,24 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Make a video · NARRATOR PRO</title>
 <meta name="description" content="Turn a NARRATOR PRO voiceover into a video: add an image or video, choose whether to keep the video's sound, and download an MP4. Everything happens on your device.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; media-src 'self' blob:; img-src 'self' data: blob:">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23ff6b4a%27/%3E%3Cpath d=%27M9 13v6M13 10v12M17 7v18M21 11v10M25 14v4%27 stroke=%27white%27 stroke-width=%272.4%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self' blob:; img-src 'self' data: blob:">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#f4eefb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1024" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="Narrator">
+<link rel="stylesheet" href="fonts/fonts.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NARRATOR PRO">
+<meta property="og:title" content="Make a video · NARRATOR PRO">
+<meta property="og:description" content="Turn a NARRATOR PRO voiceover into a video: add an image or video, choose whether to keep the video's sound, and download an MP4. Everything happens on your device.">
+<meta property="og:url" content="https://0rg4n1z3dkh40s.github.io/narrator_pro/studio.html">
+<meta property="og:image" content="https://0rg4n1z3dkh40s.github.io/narrator_pro/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="NARRATOR PRO: free, private text-to-speech that runs on your device">
+<meta name="twitter:card" content="summary_large_image">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4eefb,#1a1024);--card:light-dark(#fff,#261835);--ink:light-dark(#1f1230,#f3eafc);--mute:light-dark(#6b5a80,#b6a5c9);--line:light-dark(#dccdee,#3d2a52);--acc:#ff6b4a;--acc2:light-dark(#5b2bd6,#a98bff)}
 *{box-sizing:border-box;min-width:0}
@@ -235,6 +249,8 @@ $('dl').addEventListener('click', () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(outBlob); a.download = `narrator-pro-${label}.${outExt}`;
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 });
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 </script>
 </body>

@@ -5,10 +5,24 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NARRATOR PRO</title>
 <meta name="description" content="Free, private text-to-speech that runs on your device. Type or dictate text and hear it read by a natural open-source AI voice. Nothing you type leaves your device.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; media-src 'self' blob:; img-src 'self' data: blob:">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23ff6b4a%27/%3E%3Cpath d=%27M9 13v6M13 10v12M17 7v18M21 11v10M25 14v4%27 stroke=%27white%27 stroke-width=%272.4%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; font-src 'self'; media-src 'self' blob:; img-src 'self' data: blob:">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#f4eefb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1024" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-title" content="Narrator">
+<link rel="stylesheet" href="fonts/fonts.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NARRATOR PRO">
+<meta property="og:title" content="NARRATOR PRO: free, private text-to-speech">
+<meta property="og:description" content="Free, private text-to-speech that runs on your device. Type or dictate text and hear it read by a natural open-source AI voice. Nothing you type leaves your device.">
+<meta property="og:url" content="https://0rg4n1z3dkh40s.github.io/narrator_pro/">
+<meta property="og:image" content="https://0rg4n1z3dkh40s.github.io/narrator_pro/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="NARRATOR PRO: free, private text-to-speech that runs on your device">
+<meta name="twitter:card" content="summary_large_image">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4eefb,#1a1024);--card:light-dark(#fff,#261835);--ink:light-dark(#1f1230,#f3eafc);--mute:light-dark(#6b5a80,#b6a5c9);--line:light-dark(#dccdee,#3d2a52);--acc:#ff6b4a;--acc2:light-dark(#5b2bd6,#a98bff)}
 *{box-sizing:border-box;min-width:0}
@@ -257,10 +271,11 @@ function enoughBuffered() {
 }
 
 // ---------- model download (only after the person agrees) ----------
-async function modelSaved() { try { return !!(await (await caches.open(CACHE)).match(MODEL_URL)); } catch (e) { return false; } }
+async function modelSaved() { try { return await caches.has(CACHE) && !!(await (await caches.open(CACHE)).match(MODEL_URL)); } catch (e) { return false; } }
 async function refreshStore() {
   const has = await modelSaved();
-  $('store').textContent = has ? 'Voice model: saved on this device (88 MB).' : 'Voice model: not downloaded yet.';
+  let kept = false; try { kept = await navigator.storage?.persisted?.(); } catch (e) {}
+  $('store').textContent = has ? 'Voice model: saved on this device (88 MB). ' + (kept ? 'Your browser will keep it until you delete it.' : 'Your browser may clear it if you don\'t visit for a while; it will simply download again.') : 'Voice model: not downloaded yet.';
   $('del').disabled = !has && !index.length;
   return has;
 }
@@ -304,7 +319,9 @@ async function speakNow() {
   worker.postMessage({ t: 'speak', id: cur.id, text, voice, speed });
 }
 go.addEventListener('click', () => { unlock(); speakNow(); });
-$('yes').addEventListener('click', () => { $('consent').close(); unlock(); startLoad(); speakNow(); });
+$('yes').addEventListener('click', () => { $('consent').close(); unlock(); keep(); startLoad(); speakNow(); });
+// Ask the browser not to clear the model when space is low or the site isn't visited for a while (Safari does after ~7 days).
+function keep() { try { navigator.storage?.persist?.().then(refreshStore, () => {}); } catch (e) {} }
 $('no').addEventListener('click', () => { $('consent').close(); say('No problem. Nothing was downloaded.'); });
 stopB.addEventListener('click', () => { cur = 0; creating(false); worker.postMessage({ t: 'stop' }); halt(); say(ready || !loadStarted ? 'Stopped.' : 'Stopped. The voice is still downloading.'); });
 again.addEventListener('click', () => { unlock(); if (!lastFull) return; halt(); cur = 0; queue = [lastFull]; playNext(); say('Replaying.'); });
@@ -378,10 +395,10 @@ $('del').addEventListener('click', async () => {
   if (!armed) { armed = true; $('del').textContent = 'Tap again to delete'; setTimeout(() => { armed = false; $('del').textContent = 'Delete voice model and saved readings'; }, 4000); return; }
   armed = false; $('del').textContent = 'Delete voice model and saved readings';
   halt(); cur = 0; creating(false); worker.postMessage({ t: 'unload' });
-  try { await caches.delete(CACHE); await caches.delete(CLIP_CACHE); } catch (e) {}
+  try { await caches.delete(CACHE); await caches.delete(CLIP_CACHE); await caches.delete('narrator-engine-v1'); } catch (e) {}
   index = []; saveIndex(); renderSaved(); mem.clear(); ready = false; loadStarted = false; lastFull = null;
   again.disabled = $('dlwav').disabled = $('dlmp3').disabled = $('studio').disabled = true;
-  await refreshStore(); say('Deleted. Nothing from NARRATOR PRO is stored on this device now.');
+  await refreshStore(); say('Deleted. The voice model and your saved readings are gone from this device (only the small page files stay, so the site still opens).');
 });
 
 // ---------- meter, drawn from the audio actually playing ----------
@@ -400,6 +417,9 @@ function draw() {
   requestAnimationFrame(draw);
 }
 draw();
+
+// ---------- offline helper: keeps the site's files so it opens without internet ----------
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 </script>
 </body>

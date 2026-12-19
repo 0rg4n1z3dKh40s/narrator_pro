@@ -16,7 +16,8 @@ Type, paste or dictate text, pick a voice, and hear it read aloud by a natural o
 - **Make a video:** add a picture or video to a reading and download one MP4 (you choose whether a video keeps its own sound or uses only the voiceover)
 - Dictation (speech to text) where the browser supports it
 - Compare with your device's built-in voice
-- Works offline after the first load, and plays even when an iPhone is on silent
+- Works offline after the first time you press Speak, and plays even when an iPhone is on silent
+- Can be added to your home screen and opens like an app
 
 ## Privacy
 
@@ -24,6 +25,7 @@ Type, paste or dictate text, pick a voice, and hear it read aloud by a natural o
 - Your text never leaves your device. The voice is generated in your browser.
 - The only download is the voice model itself (about 88 MB, one time), straight from its official Hugging Face page. The site asks before downloading it.
 - The model and saved readings are stored only in your browser. You can delete them any time from the **Storage** section of the page.
+- Fonts are part of the site itself, so no font service sees your visit.
 - A Content Security Policy limits the page to the few sources listed below.
 
 ## How it works
@@ -42,6 +44,12 @@ Type, paste or dictate text, pick a voice, and hear it read aloud by a natural o
 | `w.js` | The voice engine (runs in a Web Worker) |
 | `kokoro.web.js` | kokoro-js 1.2.1, unmodified except that its built-in `phonemize` function is exported |
 | `vocab.json` | Kokoro's phoneme-to-token table, from the model's `tokenizer.json` |
+| `sw.js` | Offline helper (service worker): keeps the site's files so it opens without internet |
+| `manifest.webmanifest`, `icons/` | App name and icons for "Add to Home Screen" |
+| `og.png` | The preview image shown when the link is shared |
+| `fonts/` | Inter and Sora fonts (SIL Open Font License) |
+
+When you change any site file, bump `SHELL` in `sw.js` (for example `narrator-shell-v2`) so returning visitors get the new version.
 
 ## Run it yourself
 
@@ -60,6 +68,7 @@ Then open http://localhost:8000.
 - **eSpeak NG** (bundled in kokoro-js through the `phonemizer` package), GPL-3.0.
 - **ONNX Runtime Web** by Microsoft, MIT.
 - **lamejs** (MP3 export), LGPL-3.0.
+- **Inter** and **Sora** fonts, SIL Open Font License 1.1 (see `fonts/`).
 
 Because it includes eSpeak NG, NARRATOR PRO is released under the **GNU GPL v3.0**. See `LICENSE`.
 
