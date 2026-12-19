@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NARRATOR PRO</title>
+<meta name="description" content="Free, private text-to-speech that runs on your device. Type or dictate text and hear it read by a natural open-source AI voice. Nothing you type leaves your device.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self' blob: https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; media-src 'self' blob:; img-src 'self' data: blob:">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23ff6b4a%27/%3E%3Cpath d=%27M9 13v6M13 10v12M17 7v18M21 11v10M25 14v4%27 stroke=%27white%27 stroke-width=%272.4%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4eefb,#1a1024);--card:light-dark(#fff,#261835);--ink:light-dark(#1f1230,#f3eafc);--mute:light-dark(#6b5a80,#b6a5c9);--line:light-dark(#dccdee,#3d2a52);--acc:#ff6b4a;--acc2:light-dark(#5b2bd6,#a98bff)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1{font:800 clamp(32px,7vw,48px)/1.05 Sora,system-ui,sans-serif;margin:0;letter-spacing:-.01em}
+h2{font:700 20px/1.2 Sora,system-ui,sans-serif;margin:0}
+a{color:var(--acc2)}
+button,select,textarea,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+main{max-width:760px;margin:0 auto;padding:28px 16px 40px;display:grid;gap:18px}
+.sub{color:var(--mute);margin:6px 0 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;display:grid;gap:14px}
+.tx{position:relative}
+textarea{width:100%;min-height:200px;resize:vertical;border:1px solid var(--line);border-radius:12px;background:transparent;padding:14px 14px 56px;font-size:17px;line-height:1.5}
+.mic{position:absolute;right:10px;bottom:12px;display:flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:14px}
+.mic.on{background:var(--acc);border-color:var(--acc);color:#fff;animation:pulse 1.4s ease-in-out infinite}
+.mic svg{width:16px;height:16px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+label{display:grid;gap:4px;font-size:14px;color:var(--mute);flex:1 1 160px}
+select{height:46px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 10px;font-size:16px}
+input[type=range]{width:100%;height:44px;accent-color:var(--acc)}
+.btns{display:flex;flex-wrap:wrap;gap:10px}
+.go{background:var(--acc);color:#fff;border:0;border-radius:12px;min-height:50px;padding:0 26px;font-weight:600;font-size:17px;cursor:pointer;flex:1 1 180px}
+.go.busy{animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.7}}
+.ghost{background:transparent;border:1px solid var(--line);border-radius:12px;min-height:46px;padding:0 16px;cursor:pointer}
+.ghost:disabled{opacity:.45;cursor:default}
+.small .ghost{min-height:44px;font-size:14px;flex:1 1 auto}
+canvas{width:100%;height:70px;display:block;border-radius:12px;background:light-dark(#efe6fa,#1f132d)}
+.bar{height:8px;border-radius:9px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--acc2);transition:width .2s}
+#status{font-size:14px;color:var(--mute);margin:0}
+</style>
+<main>
+  <header>
+    <h1>NARRATOR PRO</h1>
+    <p class="sub">Free, private text-to-speech. A natural AI voice that runs right on your device, so nothing you type ever leaves it.</p>
+  </header>
+
+  <section class="card">
+    <div class="tx">
+      <textarea id="text" aria-label="Text to read aloud" placeholder="Type, paste or dictate anything here… (leave it empty to hear a sample)"></textarea>
+      <button class="mic" id="mic" hidden aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Dictate</span></button>
+    </div>
+    <div class="row">
+      <label>Voice
+        <select id="voice">
+          <optgroup label="American">
+            <option value="af_heart">Heart (female, most natural)</option>
+            <option value="af_bella">Bella (female, warm)</option>
+            <option value="af_nicole">Nicole (female, soft)</option>
+            <option value="af_sarah">Sarah (female)</option>
+            <option value="af_sky">Sky (female, bright)</option>
+            <option value="am_michael">Michael (male)</option>
+            <option value="am_fenrir">Fenrir (male, deep)</option>
+            <option value="am_puck">Puck (male, upbeat)</option>
+            <option value="am_adam">Adam (male)</option>
+          </optgroup>
+          <optgroup label="British">
+            <option value="bf_emma">Emma (female)</option>
+            <option value="bf_isabella">Isabella (female)</option>
+            <option value="bf_alice">Alice (female)</option>
+            <option value="bm_george">George (male)</option>
+            <option value="bm_fable">Fable (male)</option>
+            <option value="bm_lewis">Lewis (male)</option>
+          </optgroup>
+        </select>
+      </label>
+      <label>Speed <span id="spv">1×</span>
+        <input id="speed" type="range" min="0.6" max="1.5" step="0.05" value="1">
+      </label>
+    </div>
+    <canvas id="meter" aria-hidden="true"></canvas>
+    <div class="btns">
+      <button class="go" id="go">Speak</button>
+      <button class="ghost" id="stop">Stop</button>
+      <button class="ghost" id="again" disabled>Replay</button>
+    </div>
+    <div class="btns small">
+      <button class="ghost" id="dlwav" disabled>Download WAV</button>
+      <button class="ghost" id="dlmp3" disabled>Download MP3</button>
+      <button class="ghost" id="studio" disabled>Make a video (add image or video)</button>
+      <button class="ghost" id="device">Compare: device voice</button>
+    </div>
+    <div class="bar" id="bar" hidden><i id="fill"></i></div>
+    <p id="status" role="status">Press Speak to begin.</p>
+  </section>
+
+<style>
+#saved{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+#saved li{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding-top:8px}
+#saved span{flex:1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#saved small{color:var(--mute);display:block}
+#saved button{min-height:44px;min-width:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:transparent;cursor:pointer}
+.hint{font-size:14px;color:var(--mute);margin:0}
+</style>
+  <section class="card" id="savedBox" hidden>
+    <h2>Saved readings</h2>
+    <p class="hint">Every reading you make is kept here, on this device only, so you can replay or download it instantly without making it again.</p>
+    <ul id="saved"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Storage</h2>
+    <p class="hint" id="store">Voice model: not downloaded yet.</p>
+    <div class="btns small"><button class="ghost" id="del" disabled>Delete voice model and saved readings</button></div>
+  </section>
+
+<style>
+footer{font-size:14px;color:var(--mute);display:grid;gap:8px;padding:0 4px}
+footer p{margin:0}
+dialog{border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink);padding:20px;max-width:440px;width:calc(100% - 32px)}
+dialog::backdrop{background:rgba(10,4,18,.55)}
+dialog h2{margin-bottom:10px}
+dialog ul{margin:0 0 16px;padding-left:20px;display:grid;gap:6px}
+</style>
+  <footer>
+    <p><strong>Where the voice comes from:</strong> NARRATOR PRO uses <a href="https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX" target="_blank" rel="noopener">Kokoro-82M</a>, a free open-source voice model (Apache 2.0) by <a href="https://huggingface.co/hexgrad/Kokoro-82M" target="_blank" rel="noopener">hexgrad</a>. The model is downloaded straight from that Hugging Face page, where you can also download it yourself.</p>
+    <p>Built with <a href="https://github.com/microsoft/onnxruntime" target="_blank" rel="noopener">ONNX Runtime Web</a>, <a href="https://github.com/hexgrad/kokoro" target="_blank" rel="noopener">kokoro-js</a> and <a href="https://github.com/espeak-ng/espeak-ng" target="_blank" rel="noopener">eSpeak NG</a>. MP3 export by <a href="https://github.com/zhuker/lamejs" target="_blank" rel="noopener">lamejs</a>.</p>
+    <p>No accounts, no tracking, no ads. <a id="src" href="https://github.com/c0demachine/narrator-pro" target="_blank" rel="noopener">Source code</a> · GPL-3.0. Please don't use it to impersonate real people.</p>
+  </footer>
+</main>
+
+<dialog id="consent">
+  <h2>Download the voice?</h2>
+  <ul>
+    <li>This is a free AI voice model, about <strong>88 MB</strong>, downloaded one time.</li>
+    <li>It's saved only on this device so it works fast, even offline.</li>
+    <li>It doesn't read, upload or change any of your data. Your text never leaves this device.</li>
+    <li>You can delete it any time at the bottom of this page.</li>
+  </ul>
+  <div class="btns">
+    <button class="go" id="yes">Download and speak</button>
+    <button class="ghost" id="no">Not now</button>
+  </div>
+</dialog>
+
+<audio id="au" playsinline preload="auto"></audio>
+<script type="module">
+{
+const $ = id => document.getElementById(id);
+const go = $('go'), stopB = $('stop'), again = $('again'), st = $('status'), fill = $('fill'), bar = $('bar'), au = $('au');
+const HF = 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/';
+const MODEL_URL = HF + 'onnx/model_quantized.onnx', CACHE = 'narrator-model-v1', CLIP_CACHE = 'narrator-clips-v1';
+const RATE = 24000, CLIPS = new URL('./clip/', location.href).href;
+const SAMPLE = "Hi! This is NARRATOR PRO, a free voice that runs right here on your device. Type anything you like, pick a voice, and press Speak.";
+const MB = n => (n / 1048576).toFixed(0) + ' MB';
+
+const worker = new Worker(new URL('./w.js', import.meta.url), { type: 'module' });
+let ready = false, loadStarted = false, cur = 0, genDone = false, frac = 0, genStart = 0;
+let queue = [], parts = [], pending = [], playing = null, lastFull = null;
+const mem = new Map();
+const say = m => st.textContent = m;
+
+// Remember the draft
+try { $('text').value = localStorage.getItem('np-draft') || ''; } catch (e) {}
+$('text').addEventListener('input', () => { try { localStorage.setItem('np-draft', $('text').value); } catch (e) {} });
+$('speed').addEventListener('input', () => $('spv').textContent = (+$('speed').value).toFixed(2).replace(/\.?0+$/, '') + '×');
+
+// ---------- audio helpers ----------
+function wav(pcm) {
+  const n = pcm.length, b = new DataView(new ArrayBuffer(44 + n * 2));
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) b.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+  b.setUint32(24, RATE, true); b.setUint32(28, RATE * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, 'data'); b.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+  return new Blob([b], { type: 'audio/wav' });
+}
+const join = list => { const out = new Float32Array(list.reduce((a, p) => a + p.length, 0)); let o = 0; for (const p of list) { out.set(p, o); o += p.length; } return out; };
+const toPcm = async blob => { const d = new DataView(await blob.arrayBuffer()), n = (d.byteLength - 44) / 2, out = new Float32Array(n); for (let i = 0; i < n; i++) out[i] = d.getInt16(44 + i * 2, true) / 32767; return out; };
+const silent = URL.createObjectURL(wav(new Float32Array(240)));
+const keyOf = (text, voice, speed) => voice + '|' + speed + '|' + text;
+const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + s.length; };
+
+// ---------- saved readings (audio in this browser's cache, list in localStorage) ----------
+let index = [];
+try { index = JSON.parse(localStorage.getItem('np-saved') || '[]'); } catch (e) {}
+const saveIndex = () => { try { localStorage.setItem('np-saved', JSON.stringify(index)); } catch (e) {} };
+const vname = v => ($('voice').querySelector(`option[value="${v}"]`)?.textContent || v).split(' (')[0];
+function renderSaved() {
+  $('savedBox').hidden = !index.length;
+  const ul = $('saved'); ul.textContent = '';
+  index.forEach((it, i) => {
+    const li = document.createElement('li'), sp = document.createElement('span'), sm = document.createElement('small');
+    sp.textContent = it.text; sm.textContent = `${vname(it.voice)} · ${it.speed}× · ${it.secs}s`; sp.append(sm);
+    const b = document.createElement('button'); b.textContent = 'Play'; b.onclick = () => { unlock(); playSaved(it.key); };
+    const x = document.createElement('button'); x.textContent = '✕'; x.setAttribute('aria-label', 'Delete this reading');
+    x.onclick = async () => { index.splice(i, 1); saveIndex(); renderSaved(); mem.delete(it.key); try { (await caches.open(CLIP_CACHE)).delete(CLIPS + hash(it.key) + '.wav'); } catch (e) {} };
+    li.append(sp, b, x); ul.append(li);
+  });
+}
+async function getSaved(key) {
+  if (mem.has(key)) return mem.get(key);
+  try { const r = await (await caches.open(CLIP_CACHE)).match(CLIPS + hash(key) + '.wav'); if (r) { const blob = await r.blob(); const v = { blob, pcm: await toPcm(blob), key }; mem.set(key, v); return v; } } catch (e) {}
+  return null;
+}
+async function putSaved(c, pcm) {
+  const blob = wav(pcm), v = { blob, pcm, key: c.key }; mem.set(c.key, v);
+  try { await (await caches.open(CLIP_CACHE)).put(CLIPS + hash(c.key) + '.wav', new Response(blob)); } catch (e) {}
+  index = [{ key: c.key, text: c.text.slice(0, 200), voice: c.voice, speed: c.speed, secs: Math.round(pcm.length / RATE) }, ...index.filter(i => i.key !== c.key)].slice(0, 30);
+  saveIndex(); renderSaved(); return v;
+}
+renderSaved();
+
+// ---------- playback through <audio>, so it plays even when an iPhone is on silent ----------
+function unlock() { if (!playing) { au.src = silent; au.play().catch(() => {}); } }
+function playNext() {
+  if (playing && playing.url !== lastFull?.url) URL.revokeObjectURL(playing.url);
+  if (!queue.length && pending.length) { const pcm = join(pending); pending = []; queue.push({ url: URL.createObjectURL(wav(pcm)), pcm }); }
+  playing = queue.shift() || null;
+  if (!playing) { if (genDone || !cur) finish(); else say('Creating your voice…'); return; }
+  creating(false);
+  au.src = playing.url;
+  au.play().catch(() => say('Tap Speak again to play (the browser blocked sound).'));
+}
+au.addEventListener('ended', () => { if (playing) playNext(); });
+function finish() { creating(false); if (cur && genDone) say(`Done. ${Math.round(parts.reduce((a, p) => a + p.length, 0) / RATE)} seconds of speech, saved below.`); }
+function halt() { queue.forEach(q => URL.revokeObjectURL(q.url)); queue = []; pending = []; playing = null; au.pause(); try { speechSynthesis.cancel(); } catch (e) {} }
+function setLast(v) {
+  if (lastFull?.url) URL.revokeObjectURL(lastFull.url);
+  lastFull = { url: URL.createObjectURL(v.blob), pcm: v.pcm, blob: v.blob, key: v.key };
+  again.disabled = $('dlwav').disabled = $('dlmp3').disabled = $('studio').disabled = false;
+}
+async function playSaved(key) {
+  const s = await getSaved(key); if (!s) { say('That saved reading is gone.'); return; }
+  halt(); cur = 0; setLast(s); queue = [lastFull]; playNext(); say('Playing the saved reading.');
+}
+function creating(on) {
+  go.textContent = on ? 'Creating your voice…' : 'Speak';
+  go.classList.toggle('busy', on);
+  if (on && ready) { bar.hidden = false; fill.style.width = '0%'; } else if (!on && ready) bar.hidden = true;
+}
+// Start playing once the audio already made will last until the rest is ready (no stops mid-way).
+function enoughBuffered() {
+  if (genDone || frac >= 1) return true;
+  const elapsed = (performance.now() - genStart) / 1000;
+  const left = frac > 0 ? elapsed * (1 - frac) / frac : Infinity;
+  const ahead = pending.reduce((a, p) => a + p.length, 0) / RATE + (playing ? Math.max(0, au.duration - au.currentTime || 0) : 0);
+  return left <= ahead * 0.9;
+}
+
+// ---------- model download (only after the person agrees) ----------
+async function modelSaved() { try { return !!(await (await caches.open(CACHE)).match(MODEL_URL)); } catch (e) { return false; } }
+async function refreshStore() {
+  const has = await modelSaved();
+  $('store').textContent = has ? 'Voice model: saved on this device (88 MB).' : 'Voice model: not downloaded yet.';
+  $('del').disabled = !has && !index.length;
+  return has;
+}
+refreshStore();
+function startLoad() { if (loadStarted) return; loadStarted = true; bar.hidden = false; fill.style.width = '0%'; say('Starting download…'); worker.postMessage({ t: 'load' }); }
+
+worker.onmessage = e => {
+  const m = e.data;
+  if (m.t === 'progress') {
+    fill.style.width = (m.done / m.total * 100).toFixed(1) + '%';
+    say(m.done >= m.total ? `Downloaded ${MB(m.total)}. Getting the voice ready…` : `Downloading voice: ${MB(m.done)} of ${MB(m.total)}`);
+  }
+  if (m.t === 'status') say(m.msg);
+  if (m.t === 'ready') { ready = true; refreshStore(); if (cur) { bar.hidden = false; fill.style.width = '0%'; say('Creating your voice…'); } else { bar.hidden = true; say('Voice ready (88 MB, saved on this device). Press Speak.'); } }
+  if (m.t === 'error') { creating(false); loadStarted = ready; bar.hidden = true; say('Something went wrong: ' + m.msg + '. Check your connection and press Speak to try again.'); }
+  if (!cur || m.id !== cur.id) return;
+  if (m.t === 'audio') {
+    if (!genStart) genStart = performance.now() - m.ms;
+    frac = m.frac; parts.push(m.wav); pending.push(m.wav);
+    if (!playing) { if (enoughBuffered()) playNext(); else { say(`Creating your voice… ${Math.round(frac * 100)}%`); fill.style.width = frac * 100 + '%'; } }
+    else say(frac < 1 ? `Speaking… (still creating the rest, ${Math.round(frac * 100)}%)` : 'Speaking…');
+  }
+  if (m.t === 'done') {
+    genDone = true;
+    if (parts.length) putSaved(cur, join(parts)).then(setLast);
+    if (!playing) { if (pending.length) playNext(); else finish(); }
+  }
+};
+
+async function speakNow() {
+  const text = $('text').value.trim() || SAMPLE;
+  const voice = $('voice').value, speed = +$('speed').value, key = keyOf(text, voice, speed);
+  halt(); worker.postMessage({ t: 'stop' });
+  if (await getSaved(key)) { playSaved(key); return; }
+  if (!ready && !loadStarted) {
+    if (!(await modelSaved())) { $('consent').showModal(); return; }
+    startLoad();
+  }
+  cur = { id: Date.now(), key, text, voice, speed }; parts = []; pending = []; genDone = false; genStart = 0; frac = 0;
+  creating(true); if (ready) say('Creating your voice…');
+  worker.postMessage({ t: 'speak', id: cur.id, text, voice, speed });
+}
+go.addEventListener('click', () => { unlock(); speakNow(); });
+$('yes').addEventListener('click', () => { $('consent').close(); unlock(); startLoad(); speakNow(); });
+$('no').addEventListener('click', () => { $('consent').close(); say('No problem. Nothing was downloaded.'); });
+stopB.addEventListener('click', () => { cur = 0; creating(false); worker.postMessage({ t: 'stop' }); halt(); say(ready || !loadStarted ? 'Stopped.' : 'Stopped. The voice is still downloading.'); });
+again.addEventListener('click', () => { unlock(); if (!lastFull) return; halt(); cur = 0; queue = [lastFull]; playNext(); say('Replaying.'); });
+
+// ---------- downloads ----------
+function save(blob, ext) {
+  const words = (index.find(i => i.key === lastFull.key)?.text || 'narration').replace(/[^\w\s-]/g, '').trim().split(/\s+/).slice(0, 5).join('-').toLowerCase() || 'narration';
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `narrator-pro-${words}.${ext}`;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+$('dlwav').addEventListener('click', () => lastFull && save(lastFull.blob, 'wav'));
+let lame = null;
+const loadLame = () => lame || (lame = new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js'; s.onload = () => ok(window.lamejs); s.onerror = () => { lame = null; bad(new Error('MP3 encoder failed to load')); }; document.head.append(s); }));
+$('dlmp3').addEventListener('click', async () => {
+  if (!lastFull) return;
+  const b = $('dlmp3'); b.disabled = true; b.textContent = 'Making MP3…';
+  try {
+    const L = await loadLame(), enc = new L.Mp3Encoder(1, RATE, 96), pcm = lastFull.pcm, out = [], step = 1152 * 20;
+    const i16 = new Int16Array(pcm.length); for (let i = 0; i < pcm.length; i++) i16[i] = Math.max(-1, Math.min(1, pcm[i])) * 32767;
+    for (let i = 0; i < i16.length; i += step) { const d = enc.encodeBuffer(i16.subarray(i, i + step)); if (d.length) out.push(new Uint8Array(d)); }
+    const end = enc.flush(); if (end.length) out.push(new Uint8Array(end));
+    save(new Blob(out, { type: 'audio/mpeg' }), 'mp3');
+  } catch (e) { say(String(e.message || e)); }
+  b.disabled = false; b.textContent = 'Download MP3';
+});
+
+// ---------- make a video: hand the current reading to the video page ----------
+$('studio').addEventListener('click', () => {
+  if (!lastFull) return;
+  const it = index.find(i => i.key === lastFull.key);
+  try { localStorage.setItem('np-studio', JSON.stringify({ url: CLIPS + hash(lastFull.key) + '.wav', text: it ? it.text : 'Your reading' })); } catch (e) {}
+  halt(); location.href = './studio.html';
+});
+
+// ---------- compare with the device's built-in voice ----------
+$('device').addEventListener('click', () => {
+  if (!('speechSynthesis' in window)) { say("This browser doesn't have a built-in voice."); return; }
+  halt(); cur = 0; creating(false);
+  const u = new SpeechSynthesisUtterance($('text').value.trim() || SAMPLE);
+  const vs = speechSynthesis.getVoices().filter(v => /^en/i.test(v.lang));
+  u.voice = vs.find(v => /premium|enhanced|natural|neural/i.test(v.name)) || vs.find(v => /en-US/i.test(v.lang) && v.default) || vs.find(v => /en-US/i.test(v.lang)) || null;
+  u.rate = +$('speed').value; u.lang = 'en-US';
+  u.onend = () => say('That was your device\'s built-in voice.');
+  speechSynthesis.speak(u); say('Playing your device\'s built-in voice' + (u.voice ? ` (${u.voice.name})` : '') + '…');
+});
+
+// ---------- dictation (speech to text) ----------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SR) {
+  const mic = $('mic'); mic.hidden = false;
+  let rec = null, base = '';
+  const stopRec = () => { rec?.stop(); rec = null; mic.classList.remove('on'); mic.setAttribute('aria-pressed', 'false'); mic.querySelector('span').textContent = 'Dictate'; };
+  mic.addEventListener('click', () => {
+    if (rec) { stopRec(); return; }
+    rec = new SR(); rec.lang = 'en-US'; rec.continuous = true; rec.interimResults = true;
+    base = $('text').value.replace(/\s*$/, ''); base = base ? base + ' ' : '';
+    rec.onresult = ev => {
+      let t = ''; for (let i = 0; i < ev.results.length; i++) t += ev.results[i][0].transcript;
+      $('text').value = base + t.trimStart(); $('text').dispatchEvent(new Event('input'));
+    };
+    rec.onerror = ev => { say(ev.error === 'not-allowed' ? 'Microphone permission was blocked. Allow it in your browser settings to dictate.' : 'Dictation stopped (' + ev.error + ').'); stopRec(); };
+    rec.onend = () => { if (rec) stopRec(); };
+    try { rec.start(); mic.classList.add('on'); mic.setAttribute('aria-pressed', 'true'); mic.querySelector('span').textContent = 'Listening… tap to stop'; say('Listening. Speak, then tap the mic to stop.'); }
+    catch (e) { stopRec(); }
+  });
+}
+
+// ---------- delete everything stored on this device ----------
+let armed = false;
+$('del').addEventListener('click', async () => {
+  if (!armed) { armed = true; $('del').textContent = 'Tap again to delete'; setTimeout(() => { armed = false; $('del').textContent = 'Delete voice model and saved readings'; }, 4000); return; }
+  armed = false; $('del').textContent = 'Delete voice model and saved readings';
+  halt(); cur = 0; creating(false); worker.postMessage({ t: 'unload' });
+  try { await caches.delete(CACHE); await caches.delete(CLIP_CACHE); } catch (e) {}
+  index = []; saveIndex(); renderSaved(); mem.clear(); ready = false; loadStarted = false; lastFull = null;
+  again.disabled = $('dlwav').disabled = $('dlmp3').disabled = $('studio').disabled = true;
+  await refreshStore(); say('Deleted. Nothing from NARRATOR PRO is stored on this device now.');
+});
+
+// ---------- meter, drawn from the audio actually playing ----------
+const cv = $('meter'), g = cv.getContext('2d');
+function draw() {
+  const w = cv.clientWidth, h = cv.clientHeight, r = devicePixelRatio || 1;
+  if (cv.width !== Math.round(w * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
+  g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
+  const n = 48, bw = w / n, win = 480; g.fillStyle = '#ff6b4a';
+  const pcm = playing && !au.paused ? playing.pcm : null, at = pcm ? Math.floor(au.currentTime * RATE) : 0;
+  for (let i = 0; i < n; i++) {
+    let v = 0;
+    if (pcm) { const s = at - (n - 1 - i) * win; if (s >= 0 && s < pcm.length) { let sum = 0; for (let j = s; j < Math.min(s + win, pcm.length); j += 4) sum += pcm[j] * pcm[j]; v = Math.min(1, Math.sqrt(sum / (win / 4)) * 4); } }
+    const bh = Math.max(3, v * (h - 10)); g.fillRect(i * bw + 2, (h - bh) / 2, bw - 4, bh);
+  }
+  requestAnimationFrame(draw);
+}
+draw();
+}
+</script>
+</body>
+</html>

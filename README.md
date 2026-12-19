@@ -1,0 +1,72 @@
+# NARRATOR PRO
+
+**Free, private text-to-speech that runs entirely on your device.**
+
+Type, paste or dictate text, pick a voice, and hear it read aloud by a natural open-source AI voice. Nothing you type is ever sent anywhere.
+
+**Try it:** https://c0demachine.github.io/narrator-pro/
+
+## Features
+
+- 15 natural voices (American and British)
+- Adjustable speed
+- Natural pauses: follows punctuation, ignores line breaks inside sentences, and understands abbreviations like *Dr.* and *U.S.*
+- Saved readings: every reading is kept on your device so it replays instantly
+- Download any reading as **WAV** or **MP3**
+- **Make a video:** add a picture or video to a reading and download one MP4 (you choose whether a video keeps its own sound or uses only the voiceover)
+- Dictation (speech to text) where the browser supports it
+- Compare with your device's built-in voice
+- Works offline after the first load, and plays even when an iPhone is on silent
+
+## Privacy
+
+- No accounts, no tracking, no analytics, no ads.
+- Your text never leaves your device. The voice is generated in your browser.
+- The only download is the voice model itself (about 88 MB, one time), straight from its official Hugging Face page. The site asks before downloading it.
+- The model and saved readings are stored only in your browser. You can delete them any time from the **Storage** section of the page.
+- A Content Security Policy limits the page to the few sources listed below.
+
+## How it works
+
+1. Your text is cleaned up and split into sentences (`w.js`).
+2. Each sentence is converted to phonemes (pronunciation symbols) with eSpeak NG.
+3. The [Kokoro-82M](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) model (8-bit ONNX version) turns the phonemes into speech using ONNX Runtime Web, inside a Web Worker.
+4. Pauses are added based on punctuation, and the audio is played and saved.
+
+## Files
+
+| File | What it is |
+| --- | --- |
+| `index.html` | The page and its interface |
+| `studio.html` | The video maker page (picture or video + voiceover → MP4) |
+| `w.js` | The voice engine (runs in a Web Worker) |
+| `kokoro.web.js` | kokoro-js 1.2.1, unmodified except that its built-in `phonemize` function is exported |
+| `vocab.json` | Kokoro's phoneme-to-token table, from the model's `tokenizer.json` |
+
+## Run it yourself
+
+It's a static site with no build step. Serve the folder with any web server, for example:
+
+```
+python3 -m http.server
+```
+
+Then open http://localhost:8000.
+
+## Credits and licenses
+
+- **Kokoro-82M** voice model by [hexgrad](https://huggingface.co/hexgrad/Kokoro-82M), Apache 2.0. ONNX version from [onnx-community](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX).
+- **kokoro-js** by Xenova, Apache 2.0.
+- **eSpeak NG** (bundled in kokoro-js through the `phonemizer` package), GPL-3.0.
+- **ONNX Runtime Web** by Microsoft, MIT.
+- **lamejs** (MP3 export), LGPL-3.0.
+
+Because it includes eSpeak NG, NARRATOR PRO is released under the **GNU GPL v3.0**. See `LICENSE`.
+
+## Responsible use
+
+Please don't use NARRATOR PRO to impersonate real people or to mislead anyone.
+
+## Reporting a problem
+
+See [SECURITY.md](SECURITY.md) for security issues. For anything else, open an issue.
