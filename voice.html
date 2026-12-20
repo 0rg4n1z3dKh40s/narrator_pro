@@ -67,6 +67,12 @@ dialog ul{margin:0 0 16px;padding-left:20px;display:grid;gap:6px}
 .w.next{box-shadow:0 3px 0 -1px var(--acc2)}
 #script p.done::after{content:" ✓";color:var(--acc2);font-weight:700}
 #script p.again{background:color-mix(in srgb,var(--bad) 20%,transparent);box-shadow:inset 3px 0 0 var(--bad)}
+#script p.done{cursor:pointer}
+@media (hover:hover){#script p.done:hover{background:color-mix(in srgb,var(--acc2) 10%,transparent)}}
+#script p.picked{background:color-mix(in srgb,var(--acc2) 14%,transparent)}
+#tools{display:flex;flex-wrap:wrap;gap:8px;margin:-4px 0 4px;font-size:15px}
+#tools button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+#tools .main{background:var(--acc2);border-color:var(--acc2);color:#fff}
 .stats{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:var(--mute)}
 </style>
 </head>
@@ -98,6 +104,7 @@ dialog ul{margin:0 0 16px;padding-left:20px;display:grid;gap:6px}
     <div class="bar"><i id="fill"></i></div>
     <div class="stats"><span id="words">0 of 0 words</span><span id="secs">Clean audio: 0 s</span></div>
     <p id="status" role="status" aria-live="polite"></p>
+    <p class="hint" id="taphint" hidden>Tap a ✓ sentence to hear it, or to read it again if it doesn't sound right.</p>
     <div class="btns">
       <button class="go" id="start" disabled>Getting ready…</button>
       <button class="ghost" id="finish" disabled>Finish with what I have</button>
@@ -141,6 +148,9 @@ const st = $('status'), say = t => { st.textContent = t; };
 const ASR_CACHE = 'transformers-cache', ASR_FILE = 'https://huggingface.co/onnx-community/moonshine-tiny-ONNX/resolve/main/onnx/encoder_model_quantized.onnx';
 const MINE = 'narrator-myvoice-v1', SAMPLE_URL = new URL('./myvoice/sample.wav', location.href).href;
 const ASR_RATE = 16000, MIN_SECS = 10, MAX_SECS = 300;
+// Loudness. Speech quieter than QUIET on average is hard to clone well (noise gets boosted with it).
+// Samples at or above CLIP mean the microphone distorted, and a clone would copy that distortion.
+const QUIET = 0.018, CLIP = 0.98;
 const MB = n => Math.round(n / 1048576) + ' MB';
 
 // ---------- the script on screen ----------
@@ -157,8 +167,11 @@ function paint() {
   paras.forEach((p, s) => {
     const done = W.every((w, i) => w.s !== s || lit[i]);
     p.classList.toggle('done', done);
+    if (done) { p.tabIndex = 0; p.setAttribute('role', 'button'); p.ariaLabel = 'Sentence ' + (s + 1) + ', done: ' + SCRIPT[s] + ' Press to hear it or read it again.'; }
+    else { p.removeAttribute('tabindex'); p.removeAttribute('role'); p.removeAttribute('aria-label'); }
     if (done || tent.has(first[s]) || lit[first[s]]) p.classList.remove('again');
   });
+  $('taphint').hidden = !paras.some(p => p.classList.contains('done'));
   const n = lit.reduce((a, x) => a + x, 0), secs = segs.reduce((a, g) => a + (g.b - g.a), 0) / (rate || 1);
   $('words').textContent = `${n} of ${W.length} words`;
   $('secs').textContent = `Clean audio: ${Math.round(secs)} s`;
@@ -187,7 +200,7 @@ worker.onmessage = e => {
 // All audio is kept at the microphone's own rate in one growing buffer, in memory only.
 let rec = null, rate = 0, buf = new Float32Array(0), N = 0;
 // Splitting speech into stretches at pauses: a stretch starts after 60 ms of voice and ends after 350 ms of quiet.
-const vad = { floor: 0.004, inSeg: false, run: 0, a: 0, last: 0, voiced: 0, frame: 0, sum: 0, cnt: 0 };
+const vad = { floor: 0.004, heard: 0, told: false, inSeg: false, run: 0, a: 0, last: 0, voiced: 0, frame: 0, sum: 0, cnt: 0 };
 let segId = 0, cur = null, finals = [], busy = false, lastAsk = 0;
 let segs = []; // kept stretches: { a, b, words }
 
@@ -206,21 +219,27 @@ function onFrame(rms, at) {
   level.push(rms); if (level.length > 64) level.shift();
   // The quiet level of the room: follows quiet moments quickly and loud ones very slowly.
   vad.floor = rms < vad.floor ? vad.floor * 0.9 + rms * 0.1 : vad.floor * 1.0005 + 1e-7;
-  const voice = rms > Math.max(0.008, vad.floor * 3.5);
+  const voice = rms > Math.max(0.004, vad.floor * 3.5);
+  // Nothing heard for 6 seconds while recording: say so, once.
+  if (voice || vad.inSeg) vad.heard = at;
+  else if (rec && !finals.length && at - Math.max(vad.heard, rec.from) > rate * 6 && !vad.told) { vad.told = true; say('I can\'t hear you yet. Check that the right microphone is on, or move a little closer.'); }
+  if (voice) vad.told = false;
   if (!vad.inSeg) {
     vad.run = voice ? vad.run + 1 : 0;
-    if (vad.run >= 3) { vad.inSeg = true; vad.a = Math.max(0, at - Math.round(rate * 0.31)); vad.last = at; vad.voiced = 3; cur = { id: ++segId, a: vad.a }; }
+    if (vad.run >= 3) { vad.inSeg = true; vad.a = Math.max(0, at - Math.round(rate * 0.31)); vad.last = at; vad.voiced = 3; vad.vsum = rms * 3; cur = { id: ++segId, a: vad.a }; }
     return;
   }
-  if (voice) { vad.last = at; vad.voiced++; }
+  if (voice) { vad.last = at; vad.voiced++; vad.vsum += rms; }
   const long = at - vad.a > rate * 15;
   if (at - vad.last > rate * 0.35 || long) {
     const b = Math.min(N, long ? at : vad.last + Math.round(rate * 0.2));
-    if (vad.voiced >= 12) finals.push({ id: cur.id, a: vad.a, b }); // shorter than 0.24 s of voice: a click or a breath
-    vad.inSeg = long && voice; vad.run = 0; vad.a = b; vad.voiced = 0; cur = vad.inSeg ? { id: ++segId, a: b } : null;
+    if (vad.voiced >= 12) finals.push({ id: cur.id, a: vad.a, b, rms: vad.vsum / vad.voiced, clip: clipped(vad.a, b) }); // shorter than 0.24 s of voice: a click or a breath
+    vad.inSeg = long && voice; vad.run = 0; vad.a = b; vad.voiced = 0; vad.vsum = 0; cur = vad.inSeg ? { id: ++segId, a: b } : null;
     if (!cur) { tent = new Set(); paint(); }
   }
 }
+// Distorted: more than a few samples (and more than 1 in 2,000) at the very top of the range.
+function clipped(a, b) { let n = 0; for (let i = a; i < b; i++) if (buf[i] >= CLIP || buf[i] <= -CLIP) n++; return n > Math.max(10, (b - a) / 2000); }
 // Down to the 16 kHz the recognizer expects (averaging, so high sounds don't fold back as noise).
 function to16k(a, b) {
   const r = rate / ASR_RATE, n = Math.floor((b - a) / r), out = new Float32Array(n);
@@ -251,36 +270,49 @@ function heard(m) {
 function judge(f, said) {
   tent = new Set();
   if (!said.length || pos >= W.length) { paint(); return; } // nothing recognizable: a cough, a noise
+  const s = W[pos].s;
+  if (f.clip) { forget(s); paras[W[pos].s].classList.add('again'); paint(); say('That was too loud and the sound got distorted. Move back a little and read the red sentence again.'); return; }
   let r = align(W, pos, said);
   if (clean(W, r)) return keep(f, r);
-  // Maybe they started the sentence over. Undo it (and anything joined to it), then match from its start.
-  const s = W[Math.min(pos, W.length - 1)].s;
-  const from = undo(s);
-  r = align(W, from, said);
-  if (from === first[s] && clean(W, r)) return keep(f, r);
-  paras[W[from].s].classList.add('again'); paint();
+  // Maybe they started the sentence over. Forget it (and anything joined to it), then match from its start.
+  forget(s);
+  r = align(W, pos, said);
+  if (pos === first[s] && clean(W, r)) return keep(f, r);
+  paras[W[pos].s].classList.add('again'); paint();
   say('That didn\'t quite match the script. Read the red sentence again from the start.');
 }
 function keep(f, r) {
   const got = [...r.hit, ...r.missed];
   if (r.end === W.length - 1) { got.push(W.length - 1); r.end = W.length; } // only the very last word missing: the recognizer dropped it
   got.forEach(i => { lit[i] = 1; });
-  segs.push({ a: f.a, b: f.b, words: got }); pos = r.end;
+  segs.push({ a: f.a, b: f.b, words: got });
+  // Next: the first word not heard yet after this, or before it (after reading one sentence again).
+  pos = r.end; while (pos < W.length && lit[pos]) pos++;
+  if (pos >= W.length) pos = lit.indexOf(0) < 0 ? W.length : lit.indexOf(0);
   paint();
   if (pos >= W.length) { finish(); return; }
-  say(paras.some(p => p.classList.contains('again')) ? 'Good, keep going.' : 'Listening…');
+  say(f.rms < QUIET ? 'Got it, but I can barely hear you. Move a little closer to the microphone.'
+    : paras.some(p => p.classList.contains('again')) ? 'Good, keep going.' : 'Listening…');
 }
-// Forget sentence s and everything after it, plus any sentence sharing a stretch of audio with them.
-function undo(s) {
+// Forget sentence s, plus any sentence sharing a stretch of audio with it (stretches are cut at pauses,
+// so two sentences read without a pause share one). Reading goes on from the first word not heard yet.
+function forget(s) {
+  const gone = new Set([s]);
   for (let changed = true; changed;) {
     changed = false;
-    segs = segs.filter(g => { if (!g.words.some(i => W[i].s >= s)) return true; const lo = Math.min(...g.words.map(i => W[i].s)); if (lo < s) { s = lo; changed = true; } return false; });
+    segs = segs.filter(g => {
+      const ss = g.words.map(i => W[i].s);
+      if (!ss.some(x => gone.has(x))) return true;
+      ss.forEach(x => { if (!gone.has(x)) { gone.add(x); changed = true; } });
+      return false;
+    });
   }
-  W.forEach((w, i) => { if (w.s >= s) lit[i] = 0; });
-  return pos = first[s];
+  W.forEach((w, i) => { if (gone.has(w.s)) lit[i] = 0; });
+  pos = lit.indexOf(0); if (pos < 0) pos = W.length;
+  return gone;
 }
 
-async function startRec() {
+async function startRec(msg) {
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: false } }); }
   catch (e) { say(e.name === 'NotAllowedError' ? 'Microphone permission was blocked. Allow it in your browser settings, then try again.' : 'Couldn\'t open the microphone (' + e.message + ').'); return; }
@@ -291,26 +323,29 @@ async function startRec() {
   const src = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, 'capture'), mute = ctx.createGain();
   mute.gain.value = 0; src.connect(node).connect(mute).connect(ctx.destination); // connected so the browser keeps it running; silent
   node.port.onmessage = e => { if (rec) push(e.data); };
-  rec = { ctx, stream };
+  rec = { ctx, stream, lock: null, from: N };
+  closeTools();
+  // Keep the screen on while recording (phones lock after about 30 seconds without a touch).
+  try { navigator.wakeLock?.request('screen').then(l => { if (rec) rec.lock = l; else l.release(); }, () => {}); } catch (e) {}
   Object.assign(vad, { inSeg: false, run: 0, voiced: 0, sum: 0, cnt: 0 }); cur = null;
   $('start').textContent = 'Stop recording'; $('start').classList.add('rec');
-  say(pos ? 'Listening… go on from the underlined word.' : 'Listening… start reading whenever you\'re ready.'); paint();
+  say(msg || (pos ? 'Listening… go on from the underlined word.' : 'Listening… start reading whenever you\'re ready.')); paint();
 }
 function stopRec() {
   if (!rec) return;
-  rec.stream.getTracks().forEach(t => t.stop()); rec.ctx.close().catch(() => {});
+  rec.stream.getTracks().forEach(t => t.stop()); rec.ctx.close().catch(() => {}); rec.lock?.release().catch(() => {});
   rec = null; cur = null; vad.inSeg = false; tent = new Set(); level.length = 0;
   $('start').textContent = 'Start recording'; $('start').classList.remove('rec'); paint();
 }
 function reset() {
   stopRec(); finals = []; segs = []; lit.fill(0); pos = 0; N = 0; buf = new Float32Array(0); rate = 0; ending = false; shown = -1;
-  paras.forEach(p => p.classList.remove('again')); paint();
+  paras.forEach(p => p.classList.remove('again')); closeTools(); paint();
 }
 
 // ---------- join the kept stretches into one sample ----------
-function stitch() {
+function stitch(list = segs) {
   const gap = Math.round(rate * 0.25), fade = Math.round(rate * 0.01), parts = [];
-  for (const g of [...segs].sort((x, y) => Math.min(...x.words) - Math.min(...y.words))) {
+  for (const g of [...list].sort((x, y) => Math.min(...x.words) - Math.min(...y.words))) {
     const p = buf.slice(g.a, g.b);
     for (let i = 0; i < fade && i < p.length; i++) { p[i] *= i / fade; p[p.length - 1 - i] *= i / fade; }
     parts.push(p, new Float32Array(gap));
@@ -348,6 +383,43 @@ function showResult(blob, info) {
   $('intro').hidden = $('rec').hidden = true; $('result').hidden = false; $('result').scrollIntoView({ block: 'start' });
 }
 let sample = null;
+
+// ---------- tap a finished sentence: hear it, or read it again ----------
+const tools = document.createElement('div'); tools.id = 'tools';
+tools.innerHTML = '<button type="button" class="main" data-a="play">▶ Hear it</button><button type="button" data-a="again">Read it again</button><button type="button" data-a="close">Close</button>';
+let picked = -1, player = null;
+function closeTools() { tools.remove(); if (picked >= 0) paras[picked].classList.remove('picked'); picked = -1; stopPlay(); }
+function stopPlay() { if (player) { player.pause(); URL.revokeObjectURL(player.src); player = null; } }
+function pick(s) {
+  if (picked === s) { closeTools(); return; }
+  closeTools();
+  if (!paras[s].classList.contains('done')) return;
+  if (finals.length) { say('One moment, still checking what you just read…'); return; }
+  if (rec) { stopRec(); say('Paused, so playback isn\'t recorded.'); }
+  picked = s; paras[s].classList.add('picked'); paras[s].after(tools); tools.querySelector('button').focus();
+}
+$('script').addEventListener('click', e => { const p = e.target.closest('#script p'); if (p) pick(paras.indexOf(p)); });
+$('script').addEventListener('keydown', e => { const p = e.target.closest('#script p'); if (p && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(paras.indexOf(p)); } });
+tools.addEventListener('click', e => {
+  const a = e.target.closest('button')?.dataset.a, s = picked;
+  if (!a || s < 0) return;
+  if (a === 'close') { closeTools(); paras[s].focus(); return; }
+  if (a === 'play') {
+    // The stretches holding this sentence (a stretch can also hold the end or start of a neighbour).
+    stopPlay();
+    const mine = segs.filter(g => g.words.some(i => W[i].s === s));
+    if (!mine.length) return;
+    player = new Audio(URL.createObjectURL(wav(stitch(mine), rate)));
+    player.onended = stopPlay; player.play().catch(() => say('Couldn\'t play it here.'));
+    return;
+  }
+  if (a === 'again') {
+    const gone = forget(s); closeTools();
+    gone.forEach(x => paras[x].classList.add('again')); paint();
+    const msg = gone.size > 1 ? 'Read the red sentences again. (They were read without a pause, so they go together.)' : 'Read the red sentence again.';
+    if (ready && !rec) startRec(msg); else say(msg);
+  }
+});
 
 // ---------- buttons ----------
 $('mine').addEventListener('change', () => { $('next').disabled = !$('mine').checked; });

@@ -22,7 +22,7 @@ Type, paste, dictate or open a text file, pick a voice, and hear it read aloud b
 - **Make a video:** add a picture or video to a reading and download one MP4 (you choose whether a video keeps its own sound or uses only the voiceover)
 - Dictation (speech to text) where the browser supports it
 - Compare with your device's built-in voice
-- **Make my voice** (first step of voice cloning): read a short script aloud, watch each word light up as it's heard, and keep a clean sample of your voice. Sentences you stumble on turn red so you can read them again; only the clean ones are kept. Speaking in your voice is the next step.
+- **Make my voice** (first step of voice cloning): read a short script aloud, watch each word light up as it's heard, and keep a clean sample of your voice. Sentences you stumble on turn red so you can read them again; only the clean ones are kept. It warns when you're too quiet, rejects sentences that were so loud they distorted, keeps the screen on while recording, and lets you tap a finished sentence to hear it or read it again. Speaking in your voice is the next step.
 - Works offline after the first time you press Speak, and plays even when an iPhone is on silent
 - Can be added to your home screen and opens like an app
 
@@ -50,7 +50,8 @@ Type, paste, dictate or open a text file, pick a voice, and hear it read aloud b
 2. The audio is split into stretches at pauses (350 ms of quiet).
 3. `listen.js` runs [Moonshine Tiny](https://huggingface.co/onnx-community/moonshine-tiny-ONNX) with transformers.js in a Web Worker. While you speak, it transcribes the current stretch about twice a second so words light up; when the stretch ends, it transcribes it once more to decide.
 4. `align.js` lines the heard words up with the script. It ignores fillers like "um", accepts sound-alikes ("red" for "read") and close spellings, and forgives the recognizer dropping one word per sentence. A stretch with a stumble or extra words is thrown away, and that sentence turns red to be read again.
-5. The kept stretches are joined in script order, with short pauses and fades, and saved as a WAV file in the browser's Cache Storage.
+5. Loudness is checked per stretch: a stretch with distortion (samples at the top of the range) is thrown away, and a quiet one is kept with a hint to move closer.
+6. The kept stretches are joined in script order, with short pauses and fades, and saved as a WAV file in the browser's Cache Storage.
 
 ## Files
 
