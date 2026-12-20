@@ -2,12 +2,12 @@
 // Keeps the site's own files and the pinned voice-engine files so the site opens and speaks offline.
 // The voice model and voices are cached by w.js itself, so Hugging Face requests pass straight through.
 // When you change any site file, bump SHELL so visitors get a fresh copy of the starter files.
-const SHELL = 'narrator-shell-v10';
+const SHELL = 'narrator-shell-v11';
 const ENGINE = 'narrator-engine-v1'; // pinned CDN files (never change), cleared by the page's Delete button
-const START = ['./', './index.html', './studio.html', './voice.html', './w.js', './text.js', './align.js', './listen.js', './capture.js', './vocab.json', './fonts/fonts.css', './fonts/inter.woff2', './fonts/sora.woff2', './manifest.webmanifest', './icons/icon-192.png'];
+const START = ['./', './index.html', './studio.html', './voice.html', './app.css', './ui.js', './w.js', './text.js', './cast.js', './book.js', './align.js', './listen.js', './capture.js', './vocab.json', './fonts/fonts.css', './fonts/lexend.woff2', './manifest.webmanifest', './icons/icon-192.png'];
 
 self.addEventListener('install', e => {
-  // Only small files here; the 2 MB engine and the CDN files are kept the first time they're used.
+  // Only small files here; the 2 MB engine, the PDF reader (lib/) and the CDN files are kept the first time they're used.
   e.waitUntil(caches.open(SHELL).then(c => c.addAll(START)).then(() => self.skipWaiting()));
 });
 

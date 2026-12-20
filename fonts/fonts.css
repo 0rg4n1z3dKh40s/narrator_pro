@@ -1,3 +1,3 @@
-/* Self-hosted so no visitor data goes to a font service. Both fonts: SIL Open Font License (see OFL-*.txt). */
-@font-face{font-family:Inter;font-style:normal;font-weight:400 600;font-display:swap;src:url(inter.woff2) format('woff2')}
-@font-face{font-family:Sora;font-style:normal;font-weight:500 800;font-display:swap;src:url(sora.woff2) format('woff2')}
+/* Self-hosted so no visitor data goes to a font service. SIL Open Font License (see OFL-Lexend.txt).
+   Lexend was designed to make reading easier, including for people with dyslexia. */
+@font-face{font-family:Lexend;font-style:normal;font-weight:100 900;font-display:swap;src:url(lexend.woff2) format('woff2')}

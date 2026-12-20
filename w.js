@@ -4,6 +4,7 @@
 import * as ort from 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.mjs';
 import { phonemize } from './kokoro.web.js';
 import { sentences, pauseFor } from './text.js';
+import { castRuns } from './cast.js';
 
 const HF = 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/';
 const MODEL_URL = HF + 'onnx/model_quantized.onnx';
@@ -54,14 +55,27 @@ function load() {
   return loading;
 }
 
-async function voice(name) {
+async function voice(name, mixes) {
   if (voices[name]) return voices[name];
+  // A mixed voice ("mix:..."), made on the page from two or more built-in voices: [[voice, weight], ...].
+  // Kokoro's voices are lists of numbers describing a voice's style, so a weighted average of them
+  // sounds like a blend of the voices.
+  const mix = name.startsWith('mix:') && mixes?.[name];
+  if (name.startsWith('mix:')) {
+    if (!mix?.length) throw new Error('That custom voice was deleted. Pick another voice');
+    const parts = await Promise.all(mix.map(([v]) => voice(v))), sum = mix.reduce((a, [, w]) => a + w, 0) || 1;
+    const out = new Float32Array(parts[0].length);
+    parts.forEach((p, k) => { const w = mix[k][1] / sum; for (let i = 0; i < out.length; i++) out[i] += p[i] * w; });
+    return voices[name] = out;
+  }
   const url = `${HF}voices/${name}.bin`, cache = await openCache();
   let res = null;
   try { res = cache && await cache.match(url); } catch (e) {}
   if (!res) { res = await fetch(url); if (!res.ok) throw new Error('Could not download that voice'); try { if (cache) await cache.put(url, res.clone()); } catch (e) {} }
   return voices[name] = new Float32Array(await res.arrayBuffer());
 }
+// American or British pronunciation: from the voice's name (af_..., bm_...), or a mix's main voice.
+const langOf = (name, mixes) => ((name.startsWith('mix:') ? mixes?.[name]?.[0]?.[0] : name) || 'a')[0] === 'b' ? 'b' : 'a';
 
 // Trim the model's own silence so our pauses are the only pauses
 function trim(w) {
@@ -71,40 +85,56 @@ function trim(w) {
   return w.subarray(Math.max(0, a - 480), Math.min(w.length, b + 1440));
 }
 
-const MAXTOK = 440;
+const MAXTOK = 440, FIRST = 150;
 const PAUSE = 8; // a sentence end's pause lasts about as long as 8 pronunciation symbols
-async function speak(id, text, vname, speed, from = 0) {
+async function speak(id, text, vname, speed, from = 0, cast = null, mixes = {}) {
   await load();
-  const v = await voice(vname);
-  const lang = vname[0] === 'b' ? 'b' : 'a';
-  // from: start at the sentence the person tapped (a position in text); earlier sentences are skipped.
-  const paras = sentences(text).map(p => p.filter(s => s.start >= from)).filter(p => p.length);
-  const total = paras.flat().reduce((a, s) => a + s.text.length, 0) || 1;
+  // Which voice reads which part (one run for the whole text unless character voices are on).
+  const runs = castRuns(text, cast, vname);
+  const vs = {};
+  for (const r of runs) if (!vs[r.voice]) vs[r.voice] = await voice(r.voice, mixes);
+  if (id !== job) return;
+  // Every sentence, in order, with its voice. from: start at the sentence the person tapped (a
+  // position in text); earlier sentences are skipped.
+  let list = [];
+  runs.forEach((r, ri) => {
+    const paras = sentences(text.slice(r.start, r.end));
+    paras.forEach((p, pi) => p.forEach((s, si) => {
+      const lastOfRun = pi === paras.length - 1 && si === p.length - 1;
+      list.push({ ...s, start: s.start + r.start, end: s.end + r.start, voice: r.voice, paraEnd: si === p.length - 1 && !lastOfRun, runEnd: lastOfRun && ri < runs.length - 1 });
+    }));
+  });
+  // A blank line between two sentences of different runs also ends a paragraph.
+  list.forEach((s, k) => { if (s.runEnd && list[k + 1] && /\n[ \t]*\n/.test(text.slice(s.end, list[k + 1].start))) s.paraEnd = true; });
+  list = list.filter(s => s.start >= from);
+  const total = list.reduce((a, s) => a + s.text.length, 0) || 1;
 
-  // Pack whole sentences of one paragraph together so the model reads them as a flowing passage.
-  const groups = [];
-  for (let pi = 0; pi < paras.length; pi++) {
-    let cur = null;
-    for (const s of paras[pi]) {
+  // Pack whole sentences of one paragraph and one voice together so the model reads them as a flowing
+  // passage. Groups are made as they're needed, so a long chapter starts speaking right away.
+  async function* packs() {
+    let cur = null, first = true;
+    for (const s of list) {
       if (id !== job) return;
-      const ph = (await phonemize(s.text, lang)).trim();
+      const ph = (await phonemize(s.text, langOf(s.voice, mixes))).trim();
       const toks = [...ph].map(c => vocab[c]).filter(x => x !== undefined);
-      if (!toks.length) continue;
-      if (cur && !cur.soft && cur.toks.length + 1 + toks.length <= MAXTOK) {
+      if (!toks.length) { if (cur) { cur.paraEnd ||= s.paraEnd; cur.runEnd ||= s.runEnd; } continue; }
+      // The first group is kept short so the voice starts speaking sooner.
+      if (cur && !cur.soft && !cur.paraEnd && !cur.runEnd && cur.voice === s.voice && cur.toks.length + 1 + toks.length <= (first ? FIRST : MAXTOK)) {
         cur.toks.push(vocab[' '], ...toks); cur.text += ' ' + s.text; cur.soft = s.soft; cur.chars += s.text.length;
+        cur.paraEnd = s.paraEnd; cur.runEnd = s.runEnd;
         cur.spans.push({ start: s.start, end: s.end, n: toks.length + 1 });
       } else {
-        if (cur) groups.push(cur);
-        cur = { toks: toks.slice(0, 510), text: s.text, soft: s.soft, chars: s.text.length, spans: [{ start: s.start, end: s.end, n: Math.min(toks.length, 510) }] };
+        if (cur) { first = false; yield cur; }
+        cur = { toks: toks.slice(0, 510), text: s.text, soft: s.soft, chars: s.text.length, voice: s.voice, paraEnd: s.paraEnd, runEnd: s.runEnd, spans: [{ start: s.start, end: s.end, n: Math.min(toks.length, 510) }] };
       }
     }
-    if (cur) { cur.paraEnd = pi < paras.length - 1; groups.push(cur); }
+    if (cur) { cur.last = true; yield cur; }
   }
 
   let done = 0;
-  for (let i = 0; i < groups.length; i++) {
+  for await (const g of packs()) {
     if (id !== job) return;
-    const g = groups[i], ids = [0, ...g.toks, 0];
+    const ids = [0, ...g.toks, 0], v = vs[g.voice];
     const off = 256 * Math.min(Math.max(ids.length - 2, 0), 509);
     const t0 = performance.now();
     const out = await session.run({
@@ -114,7 +144,9 @@ async function speak(id, text, vname, speed, from = 0) {
     });
     if (id !== job) return;
     const voiced = trim(out.waveform.data);
-    const gap = i === groups.length - 1 ? 0 : Math.round(pauseFor(g.text, g.soft, g.paraEnd) / Math.sqrt(speed) * 24000);
+    // A change of voice in the middle of a sentence ("Hello," said Tom) only gets a short breath.
+    const mid = g.runEnd && !g.paraEnd && !/[.!?…,;:]["”’»)\]]*$/.test(g.text);
+    const gap = g.last ? 0 : Math.round((mid ? 0.08 : pauseFor(g.text, g.soft, g.paraEnd)) / Math.sqrt(speed) * 24000);
     const wav = new Float32Array(voiced.length + gap); wav.set(voiced);
     done += g.chars;
     // For highlighting: where each sentence starts in this audio, as [start, end, sample]. The model
@@ -131,7 +163,7 @@ async function speak(id, text, vname, speed, from = 0) {
 onmessage = e => {
   const m = e.data;
   if (m.t === 'load') load().catch(() => {});
-  if (m.t === 'speak') { job = m.id; speak(m.id, m.text, m.voice, m.speed, m.from || 0).catch(err => { if (err?.name !== 'AbortError') postMessage({ t: 'error', msg: String(err && err.message || err) }); }); }
+  if (m.t === 'speak') { job = m.id; speak(m.id, m.text, m.voice, m.speed, m.from || 0, m.cast || null, m.mixes || {}).catch(err => { if (err?.name !== 'AbortError') postMessage({ t: 'error', msg: String(err && err.message || err) }); }); }
   if (m.t === 'stop') job = -1;
   if (m.t === 'cancel') { job = -1; abort?.abort(); } // stop the model download; nothing partial is kept
   if (m.t === 'unload') { job = -1; try { session?.release(); } catch (e) {} session = null; loading = null; for (const k in voices) delete voices[k]; }
