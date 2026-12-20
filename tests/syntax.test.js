@@ -22,7 +22,7 @@ function check(code, name, module) {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-for (const page of ['index.html', 'studio.html']) {
+for (const page of ['index.html', 'studio.html', 'voice.html']) {
   test(`scripts inside ${page}`, () => {
     const html = read(page);
     const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].filter(m => !/\bsrc=/.test(m[1]));
@@ -35,6 +35,6 @@ for (const page of ['index.html', 'studio.html']) {
   });
 }
 
-for (const [file, module] of [['w.js', true], ['text.js', true], ['sw.js', false]]) {
+for (const [file, module] of [['w.js', true], ['text.js', true], ['align.js', true], ['listen.js', true], ['capture.js', false], ['sw.js', false]]) {
   test(`${file}`, () => check(read(file), file, module));
 }

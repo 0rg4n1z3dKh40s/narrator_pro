@@ -13,9 +13,10 @@ Pushing still goes straight to this GitHub repo as usual; the artifact is only a
 
 ### How to update the artifact
 
-1. Copy these files to a scratch folder (keep the same paths): `index.html`, `studio.html`, `w.js`,
-   `text.js`, `vocab.json`, `manifest.webmanifest`, `fonts/fonts.css`, `icons/*`.
-2. In the scratch copies of `index.html` and `studio.html`, add a `<meta name="claude:search" ...>`
+1. Copy these files to a scratch folder (keep the same paths): `index.html`, `studio.html`, `voice.html`,
+   `w.js`, `text.js`, `align.js`, `listen.js`, `capture.js`, `vocab.json`, `manifest.webmanifest`,
+   `fonts/fonts.css`, `icons/*`.
+2. In the scratch copies of `index.html`, `studio.html` and `voice.html`, add a `<meta name="claude:search" ...>`
    right after `<title>` (artifact rule). Don't add it to the repo's own files.
 3. Republish with `publish_files` (slug above, `base_version` from `get_artifact`), naming every changed file.
    If a file was added or removed in the repo, add or remove it in the artifact too.
@@ -26,7 +27,8 @@ The artifact runs in a locked-down frame, so it shows the page and its layout bu
 
 - **The voice can't be created**: the model download from huggingface.co is blocked there.
   `kokoro.web.js` (2 MB) is left out of the artifact for the same reason.
-- Downloads (WAV, MP3, video), dictation (microphone) and the offline service worker are blocked.
+- Downloads (WAV, MP3, video), dictation and "Make my voice" (microphone, and its listening model
+  from huggingface.co) and the offline service worker are blocked.
 - The fonts (`inter.woff2`, `sora.woff2`) are not copied, so the preview uses the system font.
 
 To test the voice for real, use the GitHub Pages site or open `index.html` from a local web server.
