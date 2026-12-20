@@ -35,6 +35,6 @@ for (const page of ['index.html', 'studio.html', 'voice.html']) {
   });
 }
 
-for (const [file, module] of [['w.js', true], ['text.js', true], ['align.js', true], ['listen.js', true], ['capture.js', false], ['sw.js', false]]) {
+for (const [file, module] of [['w.js', true], ['text.js', true], ['cast.js', true], ['book.js', true], ['ui.js', true], ['align.js', true], ['listen.js', true], ['capture.js', false], ['sw.js', false]]) {
   test(`${file}`, () => check(read(file), file, module));
 }

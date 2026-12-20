@@ -9,10 +9,12 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#f4eefb" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1a1024" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef3fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1521" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-title" content="Narrator">
 <link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="app.css">
+<script>try{var l=JSON.parse(localStorage.getItem('np-look')||'{}'),d=document.documentElement;['theme','font','hl','lh'].forEach(function(k){if(l[k])d.dataset[k]=l[k]});if(l.size)d.style.setProperty('--size',l.size+'px')}catch(e){}</script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="NARRATOR PRO">
 <meta property="og:title" content="Make a video · NARRATOR PRO">
@@ -24,21 +26,7 @@
 <meta property="og:image:alt" content="NARRATOR PRO: free, private text-to-speech that runs on your device">
 <meta name="twitter:card" content="summary_large_image">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#f4eefb,#1a1024);--card:light-dark(#fff,#261835);--ink:light-dark(#1f1230,#f3eafc);--mute:light-dark(#6b5a80,#b6a5c9);--line:light-dark(#dccdee,#3d2a52);--acc:#ff6b4a;--acc2:light-dark(#5b2bd6,#a98bff)}
-*{box-sizing:border-box;min-width:0}
-[hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
-h1{font:800 clamp(28px,6vw,40px)/1.05 Sora,system-ui,sans-serif;margin:0}
-h2{font:700 18px/1.2 Sora,system-ui,sans-serif;margin:0}
-a{color:var(--acc2)}
-button,select,input{font:inherit;color:inherit}
-:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-main{max-width:760px;margin:0 auto;padding:20px 16px 40px;display:grid;gap:16px}
-.back{display:inline-flex;align-items:center;min-height:44px;font-weight:600;text-decoration:none}
-.sub,.hint{color:var(--mute);margin:6px 0 0}
-.hint{font-size:14px;margin:0}
-.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;display:grid;gap:12px}
+.ghost{flex:1 1 auto}
 audio{width:100%}
 .pick{display:flex;align-items:center;justify-content:center;gap:10px;min-height:120px;border:2px dashed var(--line);border-radius:14px;cursor:pointer;font-weight:600;font-size:18px;color:var(--acc2);background:transparent;width:100%}
 .pick span{font-size:32px;line-height:1}
@@ -47,21 +35,12 @@ canvas{display:block;max-width:100%;max-height:60vh;height:auto}
 .seg{display:flex;flex-wrap:wrap;gap:8px}
 .seg label{flex:1 1 140px;display:flex;align-items:center;gap:8px;min-height:46px;padding:0 12px;border:1px solid var(--line);border-radius:12px;cursor:pointer;font-size:15px}
 .seg input{accent-color:var(--acc);width:18px;height:18px;flex:none;margin:0}
-.btns{display:flex;flex-wrap:wrap;gap:10px}
-.go{background:var(--acc);color:#fff;border:0;border-radius:12px;min-height:50px;padding:0 24px;font-weight:600;font-size:17px;cursor:pointer;flex:1 1 200px}
-.go:disabled{opacity:.5;cursor:default}
-.go.busy{animation:pulse 1.4s ease-in-out infinite}
-@keyframes pulse{50%{opacity:.7}}
-.ghost{background:transparent;border:1px solid var(--line);border-radius:12px;min-height:46px;padding:0 16px;cursor:pointer;flex:1 1 auto}
-.bar{height:8px;border-radius:9px;background:var(--line);overflow:hidden}
-.bar i{display:block;height:100%;width:0;background:var(--acc2)}
 #status{font-size:14px;color:var(--mute);margin:0}
 video.out{width:100%;border-radius:14px;background:#000}
 </style>
 </head>
 <body>
 <main>
-  <a class="back" href="./">← Back to NARRATOR PRO</a>
   <header>
     <h1>Make a video</h1>
     <p class="sub">Add a picture or video to your voiceover and download it as one video file. It's made right here on your device.</p>
@@ -107,7 +86,7 @@ video.out{width:100%;border-radius:14px;background:#000}
 
   <section class="card">
     <div class="btns"><button class="go" id="make" disabled>Make video</button></div>
-    <div class="bar" id="bar" hidden><i id="fill"></i></div>
+    <div class="prog" id="bar" hidden><div class="track"><i id="fill"></i></div><b></b></div>
     <p id="status">Add a picture or video to begin.</p>
     <p class="hint">Making the video takes about as long as the voiceover. Keep this page open while it works.</p>
     <div id="result" hidden>
@@ -117,8 +96,10 @@ video.out{width:100%;border-radius:14px;background:#000}
   </section>
 </main>
 
-<script>
+<script type="module">
+import { menu, progress, dur } from './ui.js';
 {
+menu('read');
 const $ = id => document.getElementById(id);
 const st = $('status'), cv = $('cv'), g = cv.getContext('2d');
 const say = m => st.textContent = m;
@@ -196,7 +177,7 @@ $('make').addEventListener('click', async () => {
   const type = pickType();
   if (!type || !cv.captureStream) { say("This browser can't make videos. Try Safari on iPhone or Chrome on a computer."); return; }
   busy = true; ready(); outBlob = null; $('result').hidden = true;
-  const mk = $('make'); mk.textContent = 'Making your video…'; mk.classList.add('busy'); $('bar').hidden = false;
+  const mk = $('make'); mk.textContent = 'Making your video…'; mk.classList.add('busy'); progress($('bar'), 0);
   outExt = type.startsWith('video/mp4') ? 'mp4' : 'webm';
 
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -228,8 +209,9 @@ $('make').addEventListener('click', async () => {
   const loop = () => {
     const t = Math.max(0, ctx.currentTime - t0);
     frame(t);
-    $('fill').style.width = Math.min(100, t / total * 100) + '%';
-    say(`Making your video… ${Math.min(100, Math.round(t / total * 100))}%`);
+    // The video is recorded in real time, so the time left is exact.
+    progress($('bar'), Math.min(1, t / total), total - t > 1 ? `about ${dur(total - t)} left` : 'almost done');
+    say('Making your video… keep this page open.');
     if (t < total) raf = requestAnimationFrame(loop); else rec.stop();
   };
   raf = requestAnimationFrame(loop);

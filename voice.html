@@ -9,10 +9,12 @@
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#f4eefb" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1a1024" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#eef3fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1521" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-title" content="Narrator">
 <link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="app.css">
+<script>try{var l=JSON.parse(localStorage.getItem('np-look')||'{}'),d=document.documentElement;['theme','font','hl','lh'].forEach(function(k){if(l[k])d.dataset[k]=l[k]});if(l.size)d.style.setProperty('--size',l.size+'px')}catch(e){}</script>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="NARRATOR PRO">
 <meta property="og:title" content="Make my voice · NARRATOR PRO">
@@ -24,40 +26,15 @@
 <meta property="og:image:alt" content="NARRATOR PRO: free, private text-to-speech that runs on your device">
 <meta name="twitter:card" content="summary_large_image">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#f4eefb,#1a1024);--card:light-dark(#fff,#261835);--ink:light-dark(#1f1230,#f3eafc);--mute:light-dark(#6b5a80,#b6a5c9);--line:light-dark(#dccdee,#3d2a52);--acc:#ff6b4a;--acc2:light-dark(#5b2bd6,#a98bff);--bad:light-dark(#c62828,#ff8a80)}
-*{box-sizing:border-box;min-width:0}
-[hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
-h1{font:800 clamp(28px,6vw,40px)/1.05 Sora,system-ui,sans-serif;margin:0}
-h2{font:700 18px/1.2 Sora,system-ui,sans-serif;margin:0}
-a{color:var(--acc2)}
-button,input{font:inherit;color:inherit}
-:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-main{max-width:760px;margin:0 auto;padding:20px 16px 40px;display:grid;gap:16px}
-.back{display:inline-flex;align-items:center;min-height:44px;font-weight:600;text-decoration:none}
-.sub,.hint{color:var(--mute);margin:6px 0 0}
-.hint{font-size:14px;margin:0}
-.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;display:grid;gap:14px}
 .card ul{margin:0;padding-left:20px;display:grid;gap:6px}
-.btns{display:flex;flex-wrap:wrap;gap:10px}
-.go{background:var(--acc);color:#fff;border:0;border-radius:12px;min-height:50px;padding:0 26px;font-weight:600;font-size:17px;cursor:pointer;flex:1 1 180px}
-.go:disabled{opacity:.5;cursor:default}
 .go.rec{animation:pulse 1.4s ease-in-out infinite}
-@keyframes pulse{50%{opacity:.7}}
-.ghost{background:transparent;border:1px solid var(--line);border-radius:12px;min-height:46px;padding:0 16px;cursor:pointer;flex:1 1 auto}
-.ghost:disabled{opacity:.45;cursor:default}
+.ghost{flex:1 1 auto}
+:root{--bad:light-dark(#c62828,#ff8a80)}
 .check{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
 .check input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--acc);flex:none}
-.bar{height:8px;border-radius:9px;background:var(--line);overflow:hidden}
-.bar i{display:block;height:100%;width:0;background:var(--acc2);transition:width .2s}
 #status{font-size:15px;margin:0;min-height:1.55em}
-canvas{width:100%;height:44px;display:block;border-radius:10px;background:light-dark(#efe6fa,#1f132d)}
+canvas{width:100%;height:44px;display:block;border-radius:10px;background:var(--soft)}
 audio{width:100%}
-dialog{border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink);padding:20px;max-width:440px;width:calc(100% - 32px)}
-dialog::backdrop{background:rgba(10,4,18,.55)}
-dialog h2{margin-bottom:10px}
-dialog ul{margin:0 0 16px;padding-left:20px;display:grid;gap:6px}
 
 /* The script: gray but easy to read; each word lights up once it's heard. */
 #script{display:grid;gap:10px;font-size:clamp(19px,4.6vw,23px);line-height:1.6}
@@ -78,7 +55,6 @@ dialog ul{margin:0 0 16px;padding-left:20px;display:grid;gap:6px}
 </head>
 <body>
 <main>
-  <a class="back" href="./">← Back to NARRATOR PRO</a>
   <header>
     <h1>Make my voice</h1>
     <p class="sub">Read a short script aloud, about 30 seconds. Each word lights up as it's heard, and only the parts that match the script are kept.</p>
@@ -101,7 +77,7 @@ dialog ul{margin:0 0 16px;padding-left:20px;display:grid;gap:6px}
   <section class="card" id="rec" hidden>
     <div id="script" aria-label="The script to read aloud. Words light up as they are heard."></div>
     <canvas id="level" aria-hidden="true"></canvas>
-    <div class="bar"><i id="fill"></i></div>
+    <div class="prog"><div class="track"><i id="fill"></i></div></div>
     <div class="stats"><span id="words">0 of 0 words</span><span id="secs">Clean audio: 0 s</span></div>
     <p id="status" role="status" aria-live="polite"></p>
     <p class="hint" id="taphint" hidden>Tap a ✓ sentence to hear it, or to read it again if it doesn't sound right.</p>
@@ -142,7 +118,9 @@ dialog ul{margin:0 0 16px;padding-left:20px;display:grid;gap:6px}
 
 <script type="module">
 import { SCRIPT, scriptWords, words, align, clean } from './align.js';
+import { menu, Eta } from './ui.js';
 {
+menu('voices');
 const $ = id => document.getElementById(id);
 const st = $('status'), say = t => { st.textContent = t; };
 const ASR_CACHE = 'transformers-cache', ASR_FILE = 'https://huggingface.co/onnx-community/moonshine-tiny-ONNX/resolve/main/onnx/encoder_model_quantized.onnx';
@@ -151,7 +129,6 @@ const ASR_RATE = 16000, MIN_SECS = 10, MAX_SECS = 300;
 // Loudness. Speech quieter than QUIET on average is hard to clone well (noise gets boosted with it).
 // Samples at or above CLIP mean the microphone distorted, and a clone would copy that distortion.
 const QUIET = 0.018, CLIP = 0.98;
-const MB = n => Math.round(n / 1048576) + ' MB';
 
 // ---------- the script on screen ----------
 const W = scriptWords(SCRIPT), lit = new Uint8Array(W.length), first = [];
@@ -187,10 +164,11 @@ let shown = -1;
 const worker = new Worker('./listen.js', { type: 'module' });
 let ready = false, loading = false;
 async function asrSaved() { try { return !!(await (await caches.open(ASR_CACHE)).match(ASR_FILE)); } catch (e) { return false; } }
-function loadAsr() { if (loading || ready) return; loading = true; say('Getting the listening model…'); worker.postMessage({ t: 'load' }); }
+let dlEta = null;
+function loadAsr() { if (loading || ready) return; loading = true; dlEta = new Eta(); say('Getting the listening model…'); worker.postMessage({ t: 'load' }); }
 worker.onmessage = e => {
   const m = e.data;
-  if (m.t === 'progress') { $('start').textContent = `Downloading… ${Math.round(m.done / m.total * 100)}%`; say(`Downloading the listening model: ${MB(m.done)} of ${MB(m.total)}`); }
+  if (m.t === 'progress') { const f = m.done / m.total, left = dlEta.text(f); $('start').textContent = `Downloading… ${Math.floor(f * 100)}%`; say('Downloading the listening model (one time only)' + (left ? `: ${left}` : '…')); }
   if (m.t === 'ready') { ready = true; loading = false; $('start').disabled = false; $('start').textContent = 'Start recording'; say('Ready. Press Start recording, then read the script aloud.'); }
   if (m.t === 'error') { loading = false; $('start').disabled = false; $('start').textContent = 'Try again'; say('Something went wrong getting the listening model: ' + m.msg + '. Check your connection and try again.'); }
   if (m.t === 'heard') heard(m);
@@ -466,7 +444,7 @@ function draw() {
   if (!$('rec').hidden) {
     const w = cv.clientWidth, h = cv.clientHeight, r = devicePixelRatio || 1;
     if (cv.width !== Math.round(w * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
-    g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h); g.fillStyle = '#ff6b4a';
+    g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h); g.fillStyle = getComputedStyle($('start')).backgroundColor;
     const n = 64, bw = w / n;
     for (let i = 0; i < n; i++) { const v = Math.min(1, (level[level.length - n + i] || 0) * 8); const bh = Math.max(3, v * (h - 8)); g.fillRect(i * bw + 1.5, (h - bh) / 2, bw - 3, bh); }
   }
