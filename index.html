@@ -138,7 +138,15 @@ canvas{width:100%;height:70px;display:block;border-radius:12px;background:light-
 #saved small{color:var(--mute);display:block}
 #saved button{min-height:44px;min-width:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:transparent;cursor:pointer}
 .hint{font-size:14px;color:var(--mute);margin:0}
+.new{font:600 12px/1 Inter,system-ui,sans-serif;background:var(--acc);color:#fff;border-radius:999px;padding:3px 8px;vertical-align:middle}
+a.link{display:flex;align-items:center;justify-content:center;text-decoration:none;color:inherit}
 </style>
+  <section class="card">
+    <h2>My voice <span class="new">New</span></h2>
+    <p class="hint">Read a short script aloud and NARRATOR PRO keeps a clean sample of your voice, on this device only. Speaking in your voice comes next.</p>
+    <div class="btns small"><a class="ghost link" href="./voice.html">Make my voice</a></div>
+  </section>
+
   <section class="card" id="savedBox" hidden>
     <h2>Saved readings</h2>
     <p class="hint">Every reading you make is kept here, on this device only, so you can replay or download it instantly without making it again.</p>
@@ -148,7 +156,8 @@ canvas{width:100%;height:70px;display:block;border-radius:12px;background:light-
   <section class="card">
     <h2>Storage</h2>
     <p class="hint" id="store">Voice model: not downloaded yet.</p>
-    <div class="btns small"><button class="ghost" id="del" disabled>Delete voice model and saved readings</button></div>
+    <p class="hint" id="store2" hidden></p>
+    <div class="btns small"><button class="ghost" id="del" disabled>Delete everything saved on this device</button></div>
   </section>
 
 <style>
@@ -411,12 +420,19 @@ function enoughBuffered() {
 }
 
 // ---------- model download (only after the person agrees) ----------
+const EARS = 'transformers-cache', EARS_URL = 'https://huggingface.co/onnx-community/moonshine-tiny-ONNX/resolve/main/onnx/encoder_model_quantized.onnx';
+const MINE = 'narrator-myvoice-v1', MINE_URL = new URL('./myvoice/sample.wav', location.href).href;
 async function modelSaved() { try { return await caches.has(CACHE) && !!(await (await caches.open(CACHE)).match(MODEL_URL)); } catch (e) { return false; } }
 async function refreshStore() {
   const has = await modelSaved();
   let kept = false; try { kept = await navigator.storage?.persisted?.(); } catch (e) {}
   $('store').textContent = has ? 'Voice model: saved on this device (88 MB). ' + (kept ? 'Your browser will keep it until you delete it.' : 'Your browser may clear it if you don\'t visit for a while; it will simply download again.') : 'Voice model: not downloaded yet.';
-  $('del').disabled = !has && !index.length;
+  // From the "Make my voice" page: the listening model and the voice sample.
+  let mine = null, ears = false;
+  try { mine = await caches.has(MINE) && await (await caches.open(MINE)).match(MINE_URL) ? JSON.parse(localStorage.getItem('np-myvoice') || '{}') : null; ears = await caches.has(EARS) && !!(await (await caches.open(EARS)).match(EARS_URL)); } catch (e) {}
+  const extra = [mine && `your voice sample (${mine.secs || '?'} s)`, ears && 'the listening model (35 MB)'].filter(Boolean);
+  $('store2').hidden = !extra.length; $('store2').textContent = 'Also saved on this device: ' + extra.join(' and ') + '.';
+  $('del').disabled = !has && !index.length && !extra.length;
   return has;
 }
 refreshStore();
@@ -636,13 +652,13 @@ if (SR) {
 // ---------- delete everything stored on this device ----------
 let armed = false;
 $('del').addEventListener('click', async () => {
-  if (!armed) { armed = true; $('del').textContent = 'Tap again to delete'; setTimeout(() => { armed = false; $('del').textContent = 'Delete voice model and saved readings'; }, 4000); return; }
-  armed = false; $('del').textContent = 'Delete voice model and saved readings';
+  if (!armed) { armed = true; $('del').textContent = 'Tap again to delete'; setTimeout(() => { armed = false; $('del').textContent = 'Delete everything saved on this device'; }, 4000); return; }
+  armed = false; $('del').textContent = 'Delete everything saved on this device';
   halt(); cur = 0; creating(false); worker.postMessage({ t: 'unload' });
-  try { await caches.delete(CACHE); await caches.delete(CLIP_CACHE); await caches.delete('narrator-engine-v1'); } catch (e) {}
+  try { await caches.delete(CACHE); await caches.delete(CLIP_CACHE); await caches.delete('narrator-engine-v1'); await caches.delete(EARS); await caches.delete(MINE); localStorage.removeItem('np-myvoice'); } catch (e) {}
   index = []; saveIndex(); renderSaved(); mem.clear(); ready = false; loadStarted = false; lastFull = null;
   again.disabled = $('dlwav').disabled = $('dlmp3').disabled = $('studio').disabled = true;
-  await refreshStore(); say('Deleted. The voice model and your saved readings are gone from this device (only the small page files stay, so the site still opens).');
+  await refreshStore(); say('Deleted. The voice models, your saved readings and your voice sample are gone from this device (only the small page files stay, so the site still opens).');
 });
 
 // ---------- meter, drawn from the audio actually playing ----------
