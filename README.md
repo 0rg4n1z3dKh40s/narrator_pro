@@ -29,7 +29,8 @@ The site has four tabs (**Read**, **Books**, **Voices**, **Saved**) plus **Setti
 - **Make a video:** add a picture or video to a reading and download one MP4 (you choose whether a video keeps its own sound or uses only the voiceover)
 - Dictation (speech to text) where the browser supports it
 - Compare with your device's built-in voice
-- **Make my voice** (first step of voice cloning): read a short script aloud, watch each word light up as it's heard, and keep a clean sample of your voice. Sentences you stumble on turn red so you can read them again; only the clean ones are kept. It warns when you're too quiet, rejects sentences that were so loud they distorted, keeps the screen on while recording, and lets you tap a finished sentence to hear it or read it again. Speaking in your voice is the next step.
+- **Clone your own voice:** read a short script aloud once (about 30 seconds), then type anything, or open a book, and hear it in a close copy of your own voice. It appears as "My voice" with the other voices, works with character voices, books, speed and downloads, and speaks English. It's a close likeness, not a perfect copy.
+- **Make my voice** (the recording page): watch each word light up as it's heard. Sentences you stumble on turn red so you can read them again; only the clean ones are kept. It warns when you're too quiet, rejects sentences that were so loud they distorted, keeps the screen on while recording, and lets you tap a finished sentence to hear it or read it again.
 - Works offline after the first time you press Speak, and plays even when an iPhone is on silent
 - Can be added to your home screen and opens like an app
 
@@ -37,7 +38,8 @@ The site has four tabs (**Read**, **Books**, **Voices**, **Saved**) plus **Setti
 
 - No accounts, no tracking, no analytics, no ads.
 - Your text never leaves your device. The voice is generated in your browser.
-- The only download is the voice model itself (about 88 MB, one time), straight from its official Hugging Face page. The site asks before downloading it.
+- The voice model (about 88 MB, one time) is downloaded straight from its official Hugging Face page. The site asks before downloading it.
+- Your own cloned voice needs a second model (Pocket TTS, about 140 MB, one time), also from Hugging Face and only after asking. Your recording, and what the model learns from it, stay in your browser and are deleted together.
 - **Make my voice** downloads a small speech-recognition model (Moonshine Tiny, about 35 MB with its engine, one time, after asking) so it can hear which words you read. Your recording is processed in your browser and never uploaded; the clean sample is saved only on your device.
 - Books are read in your browser (PDF.js for PDFs) and their text is saved only in your browser, never uploaded.
 - The model, books and saved readings are stored only in your browser. You can delete them any time from **Settings → Storage**.
@@ -63,6 +65,17 @@ The site has four tabs (**Read**, **Books**, **Voices**, **Saved**) plus **Setti
 5. Loudness is checked per stretch: a stretch with distortion (samples at the top of the range) is thrown away, and a quiet one is kept with a hint to move closer.
 6. The kept stretches are joined in script order, with short pauses and fades, and saved as a WAV file in the browser's Cache Storage.
 
+## How voice cloning works
+
+Kokoro can only use its built-in voices, so "My voice" is read by a second model, [Pocket TTS](https://kyutai.org) by Kyutai (100 million parameters, 8-bit ONNX version), in `clone.js`:
+
+1. The first 20 seconds or so of your recording (ending at a pause) go through the model's audio encoder once. The result is saved next to the recording, so later visits skip this step.
+2. The model is given that, then your text, and continues speaking in the same voice, 80 milliseconds at a time.
+3. Text is given in groups of up to 50 tokens (about two sentences). Speed changes are made afterwards, without changing the pitch.
+4. The size of the model's working memory is lowered when it's opened, which makes it about 15% faster, and the recording is encoded in short overlapping pieces, which halves the memory needed.
+
+On one processor thread (GitHub Pages can't turn on more) it creates speech at about the speed it's spoken, so a long reading takes a moment to start. Phones are slower, and older ones may run out of memory.
+
 ## Files
 
 | File | What it is |
@@ -79,8 +92,9 @@ The site has four tabs (**Read**, **Books**, **Voices**, **Saved**) plus **Setti
 | `listen.js` | Speech recognition (runs in a Web Worker) |
 | `capture.js` | Microphone capture (an AudioWorklet) |
 | `w.js` | The voice engine (runs in a Web Worker) |
+| `clone.js` | Voice cloning: speaks in the person's own recorded voice (used by `w.js`) |
 | `text.js` | Text rules: cleans up text and decides where the voice pauses |
-| `tests/` | Tests: text rules, script matching, books (including a small PDF in `tests/fixtures/`), character voices, and a syntax check of every script |
+| `tests/` | Tests: text rules, script matching, books (including a small PDF in `tests/fixtures/`), character voices, voice cloning helpers, and a syntax check of every script |
 | `package.json` | Only there so `node --test` works; the site needs no install or build |
 | `kokoro.web.js` | kokoro-js 1.2.1, unmodified except that its built-in `phonemize` function is exported |
 | `vocab.json` | Kokoro's phoneme-to-token table, from the model's `tokenizer.json` |
@@ -116,6 +130,7 @@ Then open http://localhost:8000.
 ## Credits and licenses
 
 - **Kokoro-82M** voice model by [hexgrad](https://huggingface.co/hexgrad/Kokoro-82M), Apache 2.0. ONNX version from [onnx-community](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX).
+- **Pocket TTS** voice cloning model by [Kyutai](https://huggingface.co/kyutai/pocket-tts), CC BY 4.0. ONNX version by [KevinAHM](https://huggingface.co/KevinAHM/pocket-tts-onnx). Its terms forbid cloning a voice without that person's consent.
 - **kokoro-js** by Xenova, Apache 2.0.
 - **eSpeak NG** (bundled in kokoro-js through the `phonemizer` package), GPL-3.0.
 - **ONNX Runtime Web** by Microsoft, MIT.

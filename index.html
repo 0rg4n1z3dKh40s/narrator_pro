@@ -311,7 +311,7 @@ footer p{margin:0}
     <div class="card">
       <h2>About</h2>
       <footer>
-        <p><strong>Where the voice comes from:</strong> NARRATOR PRO uses <a href="https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX" target="_blank" rel="noopener">Kokoro-82M</a>, a free open-source voice model (Apache 2.0) by <a href="https://huggingface.co/hexgrad/Kokoro-82M" target="_blank" rel="noopener">hexgrad</a>. The model is downloaded straight from that Hugging Face page, where you can also download it yourself.</p>
+        <p><strong>Where the voice comes from:</strong> NARRATOR PRO uses <a href="https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX" target="_blank" rel="noopener">Kokoro-82M</a>, a free open-source voice model (Apache 2.0) by <a href="https://huggingface.co/hexgrad/Kokoro-82M" target="_blank" rel="noopener">hexgrad</a>. The model is downloaded straight from that Hugging Face page, where you can also download it yourself. Your own cloned voice uses <a href="https://huggingface.co/KevinAHM/pocket-tts-onnx" target="_blank" rel="noopener">Pocket TTS</a> by <a href="https://kyutai.org" target="_blank" rel="noopener">Kyutai</a> (CC BY 4.0).</p>
         <p>Built with <a href="https://github.com/microsoft/onnxruntime" target="_blank" rel="noopener">ONNX Runtime Web</a>, <a href="https://github.com/hexgrad/kokoro" target="_blank" rel="noopener">kokoro-js</a> and <a href="https://github.com/espeak-ng/espeak-ng" target="_blank" rel="noopener">eSpeak NG</a>. PDFs are opened with <a href="https://github.com/mozilla/pdf.js" target="_blank" rel="noopener">PDF.js</a>. MP3 export by <a href="https://github.com/zhuker/lamejs" target="_blank" rel="noopener">lamejs</a>. Font: <a href="https://www.lexend.com" target="_blank" rel="noopener">Lexend</a>.</p>
         <p>No accounts, no tracking, no ads. <a id="src" href="https://github.com/0rg4n1z3dKh40s/narrator_pro" target="_blank" rel="noopener">Source code</a> · GPL-3.0. Please don't use it to impersonate real people.</p>
       </footer>
@@ -336,11 +336,11 @@ footer p{margin:0}
 </div>
 
 <dialog id="consent">
-  <h2>Download the voice?</h2>
+  <h2 id="consentT">Download the voice?</h2>
   <ul>
-    <li>This is a free AI voice model, about <strong>88 MB</strong>, downloaded one time.</li>
+    <li id="consentWhat">This is a free AI voice model, about <strong>88 MB</strong>, downloaded one time.</li>
     <li>It's saved only on this device so it works fast, even offline.</li>
-    <li>It doesn't read, upload or change any of your data. Your text never leaves this device.</li>
+    <li id="consentPriv">It doesn't read, upload or change any of your data. Your text never leaves this device.</li>
     <li>You can delete it any time in Settings.</li>
   </ul>
   <div class="btns">
@@ -351,7 +351,7 @@ footer p{margin:0}
 
 <dialog id="stopdl">
   <h2>Stop downloading the voice?</h2>
-  <p class="hint" style="margin:0 0 16px">The part already downloaded isn't kept, so pressing Speak later starts the download from the beginning.</p>
+  <p class="hint" style="margin:0 0 16px">If you press Speak later, most or all of it will have to be downloaded again.</p>
   <div class="btns">
     <button class="ghost" id="keepdl" autofocus>Keep downloading</button>
     <button class="go" id="stopdlB">Stop download</button>
@@ -379,7 +379,8 @@ footer p{margin:0}
 <audio id="au" playsinline preload="auto"></audio>
 <script type="module">
 import { sentences } from './text.js';
-import { characters } from './cast.js';
+import { characters, castRuns } from './cast.js';
+import { CLONE_URL } from './clone.js';
 import { menu, mark, Eta, progress, dur, look, saveLook } from './ui.js';
 {
 const $ = id => document.getElementById(id);
@@ -394,7 +395,12 @@ const hue = s => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) 
 const h = (tag, props = {}, ...kids) => { const el = document.createElement(tag); for (const [k, v] of Object.entries(props)) { if (k === 'class') el.className = v; else if (k === 'style') el.style.cssText = v; else if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v); } el.append(...kids.flat().filter(x => x != null && x !== false)); return el; };
 
 const worker = new Worker(new URL('./w.js', import.meta.url), { type: 'module' });
-let ready = false, loadStarted = false, fetching = false, cur = 0, genDone = false, frac = 0, genStart = 0, genEta = new Eta(), dlEta = new Eta();
+// The two voice models: 'kokoro' (built-in voices and mixes) and 'clone' (the person's own voice). Each is
+// only downloaded when a reading needs it. ready: running in the worker; started: asked to load;
+// fetching: being downloaded for the first time.
+const MB = { kokoro: 88, clone: 140 };
+let ready = new Set(), started = new Set(), fetching = new Set(), dlEngine = '';
+let cur = 0, genDone = false, frac = 0, genStart = 0, genEta = new Eta(), dlEta = new Eta();
 let queue = [], parts = [], pending = [], playing = null, lastFull = null, paused = false, nowText = '';
 let queued = 0;    // samples of the current reading already handed to the player
 let made = 0;      // samples of the current reading created so far
@@ -426,12 +432,17 @@ const VOICES = [
 // Custom voices: mixes of built-in voices, [{ id: 'mix:...', name, parts: [[voice, weight], ...] }]
 let mixes = load('np-mixes', []);
 const mixMap = () => Object.fromEntries(mixes.map(m => [m.id, m.parts]));
-const allVoices = () => [...mixes.map(m => ({ id: m.id, name: m.name, desc: 'Mix of ' + m.parts.map(([v, w]) => `${vname(v)} ${w}%`).join(' + '), h: hue(m.id), mix: true })), ...VOICES];
+// The person's own voice, cloned from the recording made on the "Make my voice" page: { secs, date }, or null.
+const ME = 'me';
+let mine = load('np-myvoice', null);
+const meVoice = () => mine ? [{ id: ME, name: 'My voice', desc: 'Cloned from your recording', h: 150, me: true }] : [];
+const allVoices = () => [...meVoice(), ...mixes.map(m => ({ id: m.id, name: m.name, desc: 'Mix of ' + m.parts.map(([v, w]) => `${vname(v)} ${w}%`).join(' + '), h: hue(m.id), mix: true })), ...VOICES];
 const voiceOf = id => allVoices().find(v => v.id === id);
-const vname = id => (VOICES.find(v => v.id === id) || mixes.find(m => m.id === id))?.name || id;
+const vname = id => (VOICES.find(v => v.id === id) || mixes.find(m => m.id === id))?.name || (id === ME ? 'My voice' : id);
 const vsel = $('voice');
 function fillVoiceSelect(sel, value, withMixes = true) {
-  sel.replaceChildren(...(withMixes && mixes.length ? [h('optgroup', { label: 'My voices' }, mixes.map(m => h('option', { value: m.id }, m.name)))] : []),
+  const own = allVoices().filter(v => v.me || v.mix);
+  sel.replaceChildren(...(withMixes && own.length ? [h('optgroup', { label: 'My voices' }, own.map(m => h('option', { value: m.id }, m.name)))] : []),
     h('optgroup', { label: 'American' }, VOICES.filter(v => v.where === 'us').map(v => h('option', { value: v.id }, `${v.name} (${v.desc.toLowerCase()})`))),
     h('optgroup', { label: 'British' }, VOICES.filter(v => v.where === 'uk').map(v => h('option', { value: v.id }, `${v.name} (${v.desc.toLowerCase()})`))));
   sel.value = value; if (sel.value !== value) sel.value = 'af_heart';
@@ -450,8 +461,8 @@ function renderVoices() {
     v.mix ? h('button', { class: 'ic', 'aria-label': `Delete ${v.name}`, onclick: () => deleteMix(v.id) }, '✕') : null);
   $('vUS').replaceChildren(...VOICES.filter(v => v.where === 'us').map(card));
   $('vUK').replaceChildren(...VOICES.filter(v => v.where === 'uk').map(card));
-  $('vMine').replaceChildren(...allVoices().filter(v => v.mix).map(card));
-  $('vMine').hidden = !mixes.length;
+  $('vMine').replaceChildren(...allVoices().filter(v => v.me || v.mix).map(card));
+  $('vMine').hidden = !mine && !mixes.length;
   for (const c of document.querySelectorAll('[data-chip]')) {
     const v = voiceOf(on) || VOICES[0];
     c.replaceChildren(h('span', { class: 'av', style: `--h:${v.h}`, 'aria-hidden': 'true' }, v.name[0]), h('span', {}, h('strong', {}, v.name), ' · ', spdText(), h('small', {}, 'Change')));
@@ -479,10 +490,10 @@ $('spdB').addEventListener('click', () => { const s = +speedEl.value, nx = SPEED
 // Hear a voice: a short sample, kept in memory so it plays instantly the second time.
 let hearing = '';
 function hear(id, recipe) {
-  if (fetching) { $('stopdl').showModal(); return; }
+  if (fetching.size) { $('stopdl').showModal(); return; }
   unlock();
   const v = recipe ? { name: $('mixName').value.trim() || 'your mix' } : voiceOf(id);
-  startReading({ text: `Hi, I'm ${v.name}. This is how I sound when I read your stories, notes and books aloud.`, voice: id, quiet: true, title: `${v.name} (sample)`, mixes: recipe ? { [id]: recipe } : null });
+  startReading({ text: v.me ? 'Hi! This is my own voice, made from a short recording. I can read your stories, notes and books aloud.' : `Hi, I'm ${v.name}. This is how I sound when I read your stories, notes and books aloud.`, voice: id, quiet: true, title: `${v.name} (sample)`, mixes: recipe ? { [id]: recipe } : null });
 }
 // The ▶ of the voice being heard pulses until its sample ends.
 function hearMark(id) { hearing = id; document.querySelectorAll('[data-hear]').forEach(b => b.classList.toggle('playing', b.dataset.hear === id)); }
@@ -520,12 +531,16 @@ function deleteMix(id) {
 const MINE = 'narrator-myvoice-v1', MINE_URL = new URL('./myvoice/sample.wav', location.href).href;
 async function renderMyRecording() {
   let blob = null; try { const r = await (await caches.open(MINE)).match(MINE_URL); if (r) blob = await r.blob(); } catch (e) {}
-  const info = load('np-myvoice', {});
-  const note = h('p', { class: 'hint' }, 'NARRATOR PRO can\'t speak in a recorded voice yet: its voice engine (Kokoro) can only use its built-in voices and mixes of them. ', blob ? 'Your sample stays saved on this device in case that becomes possible.' : '');
+  if (!blob && mine) { mine = null; const had = vsel.value === ME; fillVoiceSelect(vsel, vsel.value); if (had) store('np-voice', vsel.value); renderVoices(); renderCasts(); } // the browser cleared the recording
+  const use = h('button', { class: 'go', onclick: () => pickVoice(ME) }, 'Use my voice');
   $('myRec').replaceChildren(blob
-    ? h('div', { style: 'display:grid;gap:8px' }, h('strong', {}, 'Your recorded voice sample'), h('small', { class: 'hint' }, `${info.secs || '?'} seconds, saved on this device`), h('audio', { controls: true, src: URL.createObjectURL(blob) }), note, h('div', { class: 'btns small' }, h('a', { class: 'ghost', href: './voice.html' }, 'Record again')))
-    : h('div', { style: 'display:grid;gap:8px' }, h('strong', {}, 'Record your own voice'), note, h('div', { class: 'btns small' }, h('a', { class: 'ghost', href: './voice.html' }, 'Make my voice'))));
+    ? h('div', { style: 'display:grid;gap:8px' }, h('strong', {}, 'My voice, cloned from your recording'), h('audio', { controls: true, src: URL.createObjectURL(blob), 'aria-label': 'Your recording' }),
+      h('p', { class: 'hint' }, `This is your recording (${mine?.secs || '?'} seconds, saved on this device). Pick My voice above, and everything you type or open is read in a close copy of it. English only.`),
+      h('div', { class: 'btns small' }, use, h('a', { class: 'ghost', href: './voice.html' }, 'Record again or delete')))
+    : h('div', { style: 'display:grid;gap:8px' }, h('strong', {}, 'Clone your own voice'), h('p', { class: 'hint' }, 'Read a short script aloud (about 30 seconds), then type anything and hear it in a close copy of your own voice. It all happens on this device; your recording is never uploaded.'), h('div', { class: 'btns small' }, h('a', { class: 'ghost', href: './voice.html' }, 'Clone my voice'))));
 }
+// Coming back with the browser's Back button can show this page as it was before the recording was made.
+addEventListener('pageshow', e => { if (e.persisted) { mine = load('np-myvoice', null); fillVoiceSelect(vsel, load('np-voice', 'af_heart')); renderVoices(); renderMyRecording(); renderCasts(); refreshStore(); } });
 
 // ---------- character voices ----------
 // cast: { on, dialogue, people: { name: voice } }. The narrator is always the voice picked above.
@@ -598,8 +613,10 @@ function wav(pcm) {
 const join = list => { const out = new Float32Array(list.reduce((a, p) => a + p.length, 0)); let o = 0; for (const p of list) { out.set(p, o); o += p.length; } return out; };
 const toPcm = async blob => { const d = new DataView(await blob.arrayBuffer()), n = (d.byteLength - 44) / 2, out = new Float32Array(n); for (let i = 0; i < n; i++) out[i] = d.getInt16(44 + i * 2, true) / 32767; return out; };
 const silent = URL.createObjectURL(wav(new Float32Array(240)));
+const usesMe = (voice, cast) => voice === ME || !!cast && (cast.dialogue === ME || Object.values(cast.people || {}).includes(ME));
+// (With the person's own voice: also when it's still the same recording.)
 // A reading is the same when the text, voice (and a mix's recipe), speed and character voices are the same.
-const keyOf = (text, voice, speed, cast, mx = {}) => voice + (voice.startsWith('mix:') ? JSON.stringify(mx[voice] || mixMap()[voice]) : '') + '|' + speed + '|' + (cast ? JSON.stringify(cast) + '|' : '') + text;
+const keyOf = (text, voice, speed, cast, mx = {}) => voice + (voice.startsWith('mix:') ? JSON.stringify(mx[voice] || mixMap()[voice]) : '') + (usesMe(voice, cast) ? '#' + (mine?.date || 0) : '') + '|' + speed + '|' + (cast ? JSON.stringify(cast) + '|' : '') + text;
 const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + s.length; };
 
 // ---------- saved readings (audio in this browser's cache, list in localStorage) ----------
@@ -800,7 +817,7 @@ function playQuiet(v, title) {
 }
 function creating(on) {
   // While the model downloads, the button says so, and pressing it offers to stop the download.
-  const label = on ? (fetching ? 'Downloading the voice…' : 'Creating your voice…') : null;
+  const label = on ? (fetching.size ? 'Downloading the voice…' : 'Creating your voice…') : null;
   const book = cur && cur.book, quiet = cur && cur.quiet;
   go.textContent = label && !book && !quiet ? label : 'Speak'; go.classList.toggle('busy', !!label && !book && !quiet);
   $('bookGo').classList.toggle('busy', !!label && !!book);
@@ -827,32 +844,52 @@ function trimParts() {
 
 // ---------- model download (only after the person agrees) ----------
 const EARS = 'transformers-cache', EARS_URL = 'https://huggingface.co/onnx-community/moonshine-tiny-ONNX/resolve/main/onnx/encoder_model_quantized.onnx';
-async function modelSaved() { try { return await caches.has(CACHE) && !!(await (await caches.open(CACHE)).match(MODEL_URL)); } catch (e) { return false; } }
+const LAST = { kokoro: MODEL_URL, clone: CLONE_URL + 'flow_lm_main_int8.onnx' }; // the file saved last: when it's there, the model is complete
+async function modelSaved(k) { try { return await caches.has(CACHE) && !!(await (await caches.open(CACHE)).match(LAST[k])); } catch (e) { return false; } }
+// Which models a reading needs.
+function needs(text, voice, cast) {
+  const vs = usesMe(voice, cast) && cast ? castRuns(text, cast, voice).map(r => r.voice) : [voice];
+  return ['kokoro', 'clone'].filter(k => vs.some(v => (v === ME) === (k === 'clone')));
+}
 async function refreshStore() {
-  const has = await modelSaved();
+  const has = await modelSaved('kokoro'), hasClone = await modelSaved('clone');
   let kept = false; try { kept = await navigator.storage?.persisted?.(); } catch (e) {}
   $('store').textContent = has ? 'Voice model: saved on this device (88 MB). ' + (kept ? 'Your browser will keep it until you delete it.' : 'Your browser may clear it if you don\'t visit for a while; it will simply download again.') : 'Voice model: not downloaded yet.';
   // From the "Make my voice" page: the listening model and the voice sample.
-  let mine = null, ears = false;
-  try { mine = await caches.has(MINE) && await (await caches.open(MINE)).match(MINE_URL) ? load('np-myvoice', {}) : null; ears = await caches.has(EARS) && !!(await (await caches.open(EARS)).match(EARS_URL)); } catch (e) {}
-  const extra = [books.length && `${books.length} book${books.length > 1 ? 's' : ''}`, index.length && `${index.length} saved reading${index.length > 1 ? 's' : ''}`, mixes.length && `${mixes.length} mixed voice${mixes.length > 1 ? 's' : ''}`, mine && `your voice sample (${mine.secs || '?'} s)`, ears && 'the listening model (35 MB)'].filter(Boolean);
+  let rec = null, ears = false;
+  try { rec = await caches.has(MINE) && await (await caches.open(MINE)).match(MINE_URL) ? load('np-myvoice', {}) : null; ears = await caches.has(EARS) && !!(await (await caches.open(EARS)).match(EARS_URL)); } catch (e) {}
+  const extra = [books.length && `${books.length} book${books.length > 1 ? 's' : ''}`, index.length && `${index.length} saved reading${index.length > 1 ? 's' : ''}`, mixes.length && `${mixes.length} mixed voice${mixes.length > 1 ? 's' : ''}`, rec && `your voice recording (${rec.secs || '?'} s)`, hasClone && `the voice cloning model (${MB.clone} MB)`, ears && 'the listening model (35 MB)'].filter(Boolean);
   $('store2').hidden = !extra.length; $('store2').textContent = 'Also saved on this device: ' + extra.join(', ') + '.';
   $('del').disabled = !has && !extra.length;
   return has;
 }
-function startLoad(download) { if (loadStarted) return; loadStarted = true; fetching = !!download; dlEta = new Eta(); progress(bar, 0); say('Starting download…'); worker.postMessage({ t: 'load' }); }
+function startLoad(list, download) {
+  list = list.filter(k => !started.has(k)); if (!list.length) return;
+  for (const k of list) { started.add(k); if (download) fetching.add(k); }
+  dlEngine = ''; progress(bar, 0); say(download ? 'Starting download…' : 'Getting the voice ready…'); worker.postMessage({ t: 'load', engines: list });
+}
+// Asks before downloading. list: the models a reading needs that aren't on this device yet.
+function askDownload(o, list) {
+  const mine = list.includes('clone'), mb = list.reduce((a, k) => a + MB[k], 0);
+  $('consentT').textContent = mine ? 'Download the voice cloning model?' : 'Download the voice?';
+  $('consentWhat').replaceChildren(mine ? 'This is the free AI model that speaks in your own voice' + (list.length > 1 ? ', plus the one for the built-in voices' : '') + ', about ' : 'This is a free AI voice model, about ', h('strong', {}, `${mb} MB`), ', downloaded one time.');
+  $('consentPriv').textContent = mine ? 'Your recording and your text never leave this device.' : 'It doesn\'t read, upload or change any of your data. Your text never leaves this device.';
+  pendingStart = { o, list }; hearDone(); $('consent').showModal();
+}
 
 worker.onmessage = e => {
   const m = e.data;
   if (m.t === 'progress') {
-    const f = m.done / m.total;
+    const f = m.done / m.total, what = m.engine === 'clone' ? 'the voice cloning model' : 'the voice';
+    if (dlEngine !== m.engine) { dlEngine = m.engine; dlEta = new Eta(); }
     progress(bar, f, f < 1 ? dlEta.text(f) : '');
-    if (m.done >= m.total && fetching) { fetching = false; if (cur) creating(true); }
-    say(m.done < m.total ? 'Downloading the voice (one time only)…' : fetching || dlEta.end ? 'Downloaded. Getting the voice ready…' : 'Getting the voice ready…');
+    const dl = fetching.has(m.engine);
+    if (m.done >= m.total && dl) { fetching.delete(m.engine); if (cur && !fetching.size) creating(true); }
+    say(m.done < m.total && dl ? `Downloading ${what} (one time only)…` : dl ? 'Downloaded. Getting the voice ready…' : 'Getting the voice ready…');
   }
   if (m.t === 'status') say(m.msg);
-  if (m.t === 'ready') { ready = true; fetching = false; refreshStore(); if (cur) { progress(bar, 0); say('Creating your voice…'); } else { bar.hidden = true; say('Voice ready. Press Speak.'); } }
-  if (m.t === 'error') { fetching = false; creating(false); loadStarted = ready; bar.hidden = true; hearDone(); say('Something went wrong: ' + m.msg + '. Check your connection and try again.'); }
+  if (m.t === 'ready') { ready.add(m.engine); fetching.delete(m.engine); refreshStore(); if (fetching.size) return; if (cur) { progress(bar, 0); say('Creating your voice…'); } else { bar.hidden = true; say('Voice ready. Press Speak.'); } }
+  if (m.t === 'error') { fetching.clear(); creating(false); started = new Set(ready); bar.hidden = true; hearDone(); say(m.own ? m.msg : 'Something went wrong: ' + m.msg + '. Check your connection and try again.'); }
   if (!cur || m.id !== cur.id) return;
   if (m.t === 'audio') {
     if (!genStart) { genStart = performance.now() - m.ms; genEta = new Eta(); genEta.t0 = genStart; }
@@ -886,33 +923,34 @@ async function startReading(o) {
   halt(); worker.postMessage({ t: 'stop' });
   if (o.quiet && mem.has(key)) { cur = 0; playQuiet(mem.get(key), o.title); hearMark(voice); return; }
   if (!o.book && !o.quiet && await getSaved(key)) { playSaved(key); return; }
-  if (!ready && !loadStarted) {
-    if (!(await modelSaved())) { pendingStart = o; hearDone(); $('consent').showModal(); return; }
-    startLoad();
-  }
+  const need = needs(o.text, voice, cast).filter(k => !started.has(k)), missing = [];
+  for (const k of need) if (!(await modelSaved(k))) missing.push(k);
+  if (missing.length) { askDownload(o, missing); return; }
+  startLoad(need);
+  const set = needs(o.text, voice, cast).every(k => ready.has(k));
   nowText = o.title || o.text; setNow(nowText);
   cur = { id: Date.now(), key, text: o.text, voice, speed, cast, mixes: mx, marks: [], book: o.book || null, quiet: !!o.quiet, partial: !!o.from };
   parts = []; pending = []; made = 0; partsBase = 0; genDone = false; genStart = 0; frac = 0;
-  creating(true); if (ready) { say(o.from ? 'Creating your voice from where you left off…' : 'Creating your voice…'); progress(bar, 0); }
+  creating(true); if (set) { say(o.from ? 'Creating your voice from where you left off…' : 'Creating your voice…'); progress(bar, 0); }
   if (o.quiet) hearMark(voice);
-  worker.postMessage({ t: 'speak', id: cur.id, text: o.text, voice, speed, from: o.from || 0, cast, mixes: mx });
+  worker.postMessage({ t: 'speak', id: cur.id, text: o.text, voice, speed, from: o.from || 0, cast, mixes: mx, mine: mine?.date });
 }
 const readText = () => startReading({ text: tx.value.trim() || SAMPLE, cast: castRead });
-go.addEventListener('click', () => { if (fetching) { $('stopdl').showModal(); return; } unlock(); readText(); });
-$('yes').addEventListener('click', () => { $('consent').close(); unlock(); keep(); startLoad(true); const o = pendingStart || { text: tx.value.trim() || SAMPLE, cast: castRead }; pendingStart = null; startReading(o); });
+go.addEventListener('click', () => { if (fetching.size) { $('stopdl').showModal(); return; } unlock(); readText(); });
+$('yes').addEventListener('click', () => { $('consent').close(); unlock(); keep(); const p = pendingStart; pendingStart = null; if (!p) return; startLoad(p.list, true); startReading(p.o); });
 // ---------- stop the model download (asked first, from the Speak button) ----------
 $('keepdl').addEventListener('click', () => $('stopdl').close());
 $('stopdlB').addEventListener('click', () => {
   $('stopdl').close();
-  if (!fetching) return; // the download finished while the question was open
-  fetching = false; loadStarted = false; cur = 0;
+  if (!fetching.size) return; // the download finished while the question was open
+  fetching.clear(); started = new Set(ready); cur = 0;
   worker.postMessage({ t: 'cancel' }); halt(); creating(false); bar.hidden = true;
-  say('Download stopped. Nothing was saved. Press Speak to start again.');
+  say('Download stopped. Press Speak to start again.');
 });
 // Ask the browser not to clear the model when space is low or the site isn't visited for a while (Safari does after ~7 days).
 function keep() { try { navigator.storage?.persist?.().then(refreshStore, () => {}); } catch (e) {} }
 $('no').addEventListener('click', () => { $('consent').close(); pendingStart = null; say('No problem. Nothing was downloaded.'); });
-stopB.addEventListener('click', () => { clearTimeout(autoNext); cur = 0; creating(false); worker.postMessage({ t: 'stop' }); halt(); say(ready || !loadStarted ? 'Stopped.' : 'Stopped. The voice is still downloading.'); });
+stopB.addEventListener('click', () => { clearTimeout(autoNext); cur = 0; creating(false); worker.postMessage({ t: 'stop' }); halt(); say(!fetching.size ? 'Stopped.' : 'Stopped. The voice is still downloading.'); });
 again.addEventListener('click', () => { unlock(); if (!lastFull) return; halt(); cur = 0; nowText = index.find(i => i.key === lastFull.key)?.text || 'Replay'; setNow(nowText); queue = [lastFull]; playNext(); say('Replaying.'); });
 
 // ---------- jump to a sentence (tap it, arrow keys, or the lock screen's skip buttons) ----------
@@ -945,6 +983,8 @@ function playFrom(at, i, until = 0) {
 }
 // The tapped sentence has no audio yet (or a new voice or speed was picked): start again from it.
 function restartFrom(start, i) {
+  // The new voice needs a model that isn't loaded yet: go through startReading, which asks before downloading.
+  if (needs(cur.text, cur.voice, cur.cast).some(k => !started.has(k))) { startReading({ text: cur.text, voice: cur.voice, from: start, book: cur.book, title: nowText, cast: cur.cast, mixes: cur.mixes }); return; }
   worker.postMessage({ t: 'stop' });
   queue.forEach(q => URL.revokeObjectURL(q.url)); queue = [];
   if (playing && playing.url !== lastFull?.url) URL.revokeObjectURL(playing.url);
@@ -954,7 +994,7 @@ function restartFrom(start, i) {
   cur = { ...cur, key, id: Date.now(), marks: [], partial: true }; rd.marks = cur.marks;
   parts = []; pending = []; queued = 0; made = 0; partsBase = 0; genDone = false; genStart = 0; frac = 0;
   highlight(i); creating(true); progress(bar, 0); say('Creating your voice from the sentence you picked…');
-  worker.postMessage({ t: 'speak', id: cur.id, text: cur.text, voice: cur.voice, speed: cur.speed, from: start, cast: cur.cast, mixes: cur.mixes });
+  worker.postMessage({ t: 'speak', id: cur.id, text: cur.text, voice: cur.voice, speed: cur.speed, from: start, cast: cur.cast, mixes: cur.mixes, mine: mine?.date });
 }
 const restartHere = () => { if (!rd) return; const i = Math.max(0, rd.idx); restartFrom(rd.spans[i][0], i); };
 // One sentence back or forward. Like a music player, Back first restarts the current sentence
@@ -1180,7 +1220,7 @@ async function showChapter(ch) {
   if (b.pos.ch === ch && b.pos.at) { const i = lastAtOrBefore(bookShown.spans, b.pos.at, s => s[0]); bookShown.els[i]?.scrollIntoView({ block: 'center' }); }
 }
 async function playBook(id, ch, at) {
-  if (fetching) { $('stopdl').showModal(); return; }
+  if (fetching.size) { $('stopdl').showModal(); return; }
   const b = books.find(x => x.id === id), d = await bookData(id); if (!b || !d) return;
   ch = Math.max(0, Math.min(ch, b.chapters.length - 1));
   if (b.done && !ch && !at) b.done = false;
@@ -1243,7 +1283,7 @@ $('del').addEventListener('click', async () => {
   armed = false; $('del').textContent = 'Delete everything saved on this device';
   halt(); cur = 0; creating(false); worker.postMessage({ t: 'unload' });
   try { for (const c of [CACHE, CLIP_CACHE, BOOK_CACHE, 'narrator-engine-v1', EARS, MINE]) await caches.delete(c); for (const k of ['np-myvoice', 'np-books', 'np-mixes', 'np-saved']) localStorage.removeItem(k); } catch (e) {}
-  index = []; renderSaved(); mem.clear(); bookMem.clear(); books = []; mixes = []; openId = null; ready = false; loadStarted = false; lastFull = null;
+  index = []; renderSaved(); mem.clear(); bookMem.clear(); books = []; mixes = []; mine = null; openId = null; ready.clear(); started.clear(); fetching.clear(); lastFull = null;
   again.disabled = $('dlwav').disabled = $('dlmp3').disabled = $('studio').disabled = true;
   fillVoiceSelect(vsel, VOICES.some(v => v.id === vsel.value) ? vsel.value : 'af_heart'); renderVoices(); renderShelf(); renderMyRecording(); renderCasts();
   await refreshStore(); say('Deleted. The voice models, books, saved readings, mixed voices and your voice sample are gone from this device (only the small page files and your reading settings stay).');

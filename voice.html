@@ -57,7 +57,7 @@ audio{width:100%}
 <main>
   <header>
     <h1>Make my voice</h1>
-    <p class="sub">Read a short script aloud, about 30 seconds. Each word lights up as it's heard, and only the parts that match the script are kept.</p>
+    <p class="sub">Read a short script aloud, about 30 seconds. Each word lights up as it's heard, and only the parts that match the script are kept. Then NARRATOR PRO can read anything you type in a close copy of your voice.</p>
   </header>
 
   <section class="card" id="intro">
@@ -92,7 +92,9 @@ audio{width:100%}
     <h2>Your voice sample</h2>
     <p class="hint" id="about"></p>
     <audio id="play" controls playsinline></audio>
-    <p class="hint"><strong>Next step:</strong> teaching NARRATOR PRO to speak in this voice. That part is still being built; your sample is saved on this device and will be ready for it.</p>
+    <p class="hint"><strong>Next:</strong> type anything and hear it in your voice. It's a close copy, not a perfect one, and it speaks English only. If it doesn't sound enough like you, record again in a quieter room.</p>
+    <p class="hint">The first time, the voice cloning model (about <strong>140 MB</strong>) is downloaded once, after asking. Everything stays on this device.</p>
+    <div class="btns"><button class="go" id="use">Type something in my voice</button></div>
     <div class="btns">
       <button class="ghost" id="dl">Download sample (WAV)</button>
       <button class="ghost" id="redo">Record again</button>
@@ -100,7 +102,7 @@ audio{width:100%}
     </div>
   </section>
 
-  <p class="hint">Please only record your own voice. Using someone's voice without their permission can hurt people and may be against the law.</p>
+  <p class="hint">Please only record your own voice, and don't use it to mislead anyone. Using someone's voice without their permission can hurt people and may be against the law.</p>
 </main>
 
 <dialog id="consent">
@@ -414,6 +416,7 @@ $('start').addEventListener('click', () => {
 $('finish').addEventListener('click', finish);
 $('over').addEventListener('click', () => { reset(); say(ready ? 'Starting over. Press Start recording when you\'re ready.' : ''); });
 $('redo').addEventListener('click', () => { reset(); $('result').hidden = true; $('rec').hidden = false; loadAsr(); if (ready) say('Press Start recording when you\'re ready.'); });
+$('use').addEventListener('click', () => { try { localStorage.setItem('np-voice', JSON.stringify('me')); } catch (e) {} location.href = './#read'; });
 $('dl').addEventListener('click', () => {
   if (!sample) return;
   const a = document.createElement('a'); a.href = URL.createObjectURL(sample); a.download = 'narrator-pro-my-voice-sample.wav';
