@@ -14,7 +14,7 @@ Pushing still goes straight to this GitHub repo as usual; the artifact is only a
 ### How to update the artifact
 
 1. Copy these files to a scratch folder (keep the same paths): `index.html`, `studio.html`, `voice.html`,
-   `app.css`, `ui.js`, `w.js`, `text.js`, `cast.js`, `book.js`, `align.js`, `listen.js`, `capture.js`, `vocab.json`,
+   `app.css`, `ui.js`, `w.js`, `text.js`, `cast.js`, `clone.js`, `book.js`, `align.js`, `listen.js`, `capture.js`, `vocab.json`,
    `manifest.webmanifest`, `fonts/fonts.css`, `fonts/lexend.woff2`, `lib/pdf.min.mjs`, `lib/pdf.worker.min.mjs`, `icons/*`.
 2. In the scratch copies of `index.html`, `studio.html` and `voice.html`, add a `<meta name="claude:search" ...>`
    right after `<title>` (artifact rule). Don't add it to the repo's own files.
@@ -25,7 +25,7 @@ Pushing still goes straight to this GitHub repo as usual; the artifact is only a
 
 The artifact runs in a locked-down frame, so it shows the page and its layout but can't do everything:
 
-- **The voice can't be created**: the model download from huggingface.co is blocked there.
+- **No voice can be created, including the cloned one**: the model downloads from huggingface.co are blocked there.
   `kokoro.web.js` (2 MB) is left out of the artifact for the same reason.
 - Downloads (WAV, MP3, video), dictation and "Make my voice" (microphone, and its listening model
   from huggingface.co) and the offline service worker are blocked.
