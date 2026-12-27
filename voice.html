@@ -178,7 +178,7 @@ worker.onmessage = e => {
 
 // ---------- recording ----------
 // All audio is kept at the microphone's own rate in one growing buffer, in memory only.
-let rec = null, rate = 0, buf = new Float32Array(0), N = 0;
+let rec = null, starting = false, startupId = 0, rate = 0, buf = new Float32Array(0), N = 0;
 // Splitting speech into stretches at pauses: a stretch starts after 60 ms of voice and ends after 350 ms of quiet.
 const vad = { floor: 0.004, heard: 0, told: false, inSeg: false, run: 0, a: 0, last: 0, voiced: 0, frame: 0, sum: 0, cnt: 0 };
 let segId = 0, cur = null, finals = [], busy = false, lastAsk = 0;
@@ -293,29 +293,56 @@ function forget(s) {
 }
 
 async function startRec(msg) {
+  if (rec || starting) return;
+  const id = ++startupId;
+  starting = true;
+  $('start').disabled = true;
+  $('start').textContent = 'Opening microphone…';
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: false } }); }
-  catch (e) { say(e.name === 'NotAllowedError' ? 'Microphone permission was blocked. Allow it in your browser settings, then try again.' : 'Couldn\'t open the microphone (' + e.message + ').'); return; }
-  const ctx = new AudioContext();
-  try { await ctx.audioWorklet.addModule('./capture.js'); } catch (e) { stream.getTracks().forEach(t => t.stop()); ctx.close(); say('This browser can\'t record here (' + e.message + '). Try an up-to-date Chrome, Edge, Safari or Firefox.'); return; }
-  if (rate && ctx.sampleRate !== rate) { reset(); } // a different microphone: the earlier audio can't be joined
-  rate = ctx.sampleRate;
-  const src = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, 'capture'), mute = ctx.createGain();
-  mute.gain.value = 0; src.connect(node).connect(mute).connect(ctx.destination); // connected so the browser keeps it running; silent
-  node.port.onmessage = e => { if (rec) push(e.data); };
-  rec = { ctx, stream, lock: null, from: N };
-  closeTools();
-  // Keep the screen on while recording (phones lock after about 30 seconds without a touch).
-  try { navigator.wakeLock?.request('screen').then(l => { if (rec) rec.lock = l; else l.release(); }, () => {}); } catch (e) {}
-  Object.assign(vad, { inSeg: false, run: 0, voiced: 0, sum: 0, cnt: 0 }); cur = null;
-  $('start').textContent = 'Stop recording'; $('start').classList.add('rec');
-  say(msg || (pos ? 'Listening… go on from the underlined word.' : 'Listening… start reading whenever you\'re ready.')); paint();
+  catch (e) { if (id !== startupId) return; starting = false; $('start').disabled = false; $('start').textContent = 'Start recording'; say(e.name === 'NotAllowedError' ? 'Microphone permission was blocked. Allow it in your browser settings, then try again.' : 'Couldn\'t open the microphone (' + e.message + ').'); return; }
+  if (id !== startupId) { stream.getTracks().forEach(t => t.stop()); return; }
+  let ctx = null;
+  try {
+    ctx = new AudioContext();
+    await ctx.audioWorklet.addModule('./capture.js');
+    if (id !== startupId) { stream.getTracks().forEach(t => t.stop()); try { ctx.close(); } catch (_) {} return; }
+    if (rate && ctx.sampleRate !== rate) { finals = []; segs = []; lit.fill(0); pos = 0; N = 0; buf = new Float32Array(0); } // a different microphone: the earlier audio can't be joined
+    rate = ctx.sampleRate;
+    const src = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, 'capture'), mute = ctx.createGain();
+    mute.gain.value = 0; src.connect(node).connect(mute).connect(ctx.destination); // connected so the browser keeps it running; silent
+    node.port.onmessage = e => { if (rec) push(e.data); };
+    rec = { ctx, stream, lock: null, from: N };
+    starting = false;
+    closeTools();
+    // Keep the screen on while recording (phones lock after about 30 seconds without a touch).
+    try { navigator.wakeLock?.request('screen').then(l => { if (rec) rec.lock = l; else l.release(); }, () => {}); } catch (e) {}
+    Object.assign(vad, { inSeg: false, run: 0, voiced: 0, sum: 0, cnt: 0, heard: 0, told: false, last: 0 }); cur = null;
+    $('start').textContent = 'Stop recording'; $('start').classList.add('rec');
+    say(msg || (pos ? 'Listening… go on from the underlined word.' : 'Listening… start reading whenever you\'re ready.')); paint();
+  } catch (e) {
+    stream.getTracks().forEach(t => t.stop());
+    try { ctx?.close(); } catch (_) {}
+    if (id !== startupId) return;
+    starting = false; rec = null;
+    $('start').disabled = false; $('start').textContent = 'Start recording'; $('start').classList.remove('rec');
+    say('This browser can\'t record here (' + e.message + '). Try an up-to-date Chrome, Edge, Safari or Firefox.');
+  }
 }
 function stopRec() {
-  if (!rec) return;
+  startupId++;
+  starting = false;
+  if (!rec) { $('start').disabled = false; $('start').textContent = 'Start recording'; $('start').classList.remove('rec'); return; }
+  // Closing a pause or the Finish button must not discard speech that hasn't reached 350 ms of silence yet.
+  if (vad.inSeg && cur && vad.voiced >= 12) {
+    const b = Math.min(N, Math.max(vad.last + Math.round(rate * 0.2), cur.a));
+    finals.push({ id: cur.id, a: cur.a, b, rms: vad.vsum / vad.voiced, clip: clipped(cur.a, b) });
+  }
+  vad.inSeg = false; vad.run = 0; vad.voiced = 0; vad.vsum = 0; cur = null;
   rec.stream.getTracks().forEach(t => t.stop()); rec.ctx.close().catch(() => {}); rec.lock?.release().catch(() => {});
   rec = null; cur = null; vad.inSeg = false; tent = new Set(); level.length = 0;
   $('start').textContent = 'Start recording'; $('start').classList.remove('rec'); paint();
+  pump();
 }
 function reset() {
   stopRec(); finals = []; segs = []; lit.fill(0); pos = 0; N = 0; buf = new Float32Array(0); rate = 0; ending = false; shown = -1;
@@ -346,6 +373,8 @@ function wav(pcm, sr) {
 }
 let ending = false;
 async function finish() {
+  startupId++;
+  starting = false;
   stopRec();
   if (finals.length) { ending = true; say('Finishing…'); return; } // the last stretch is still being checked
   ending = false;
@@ -411,6 +440,7 @@ $('yes').addEventListener('click', () => { $('consent').close(); loadAsr(); });
 $('no').addEventListener('click', () => { $('consent').close(); $('rec').hidden = true; $('intro').hidden = false; });
 $('start').addEventListener('click', () => {
   if (!ready) { loadAsr(); return; } // "Try again" after a failed download
+  if (starting) return;
   if (rec) { stopRec(); say('Paused. Press Start recording to go on from the underlined word.'); } else startRec();
 });
 $('finish').addEventListener('click', finish);
@@ -431,7 +461,7 @@ $('del').addEventListener('click', async () => {
   $('result').hidden = true; $('intro').hidden = false; $('mine').checked = false; $('next').disabled = true;
 });
 // Leaving the page (or switching apps on a phone) stops the microphone.
-document.addEventListener('visibilitychange', () => { if (document.hidden && rec) { stopRec(); say('Recording paused because you left the page. Press Start recording to go on.'); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (rec) { stopRec(); say('Recording paused because you left the page. Press Start recording to go on.'); } else if (starting) { startupId++; starting = false; $('start').disabled = false; $('start').textContent = 'Start recording'; } } });
 
 // A sample made earlier is shown straight away.
 (async () => {
