@@ -19,28 +19,49 @@ ort.env.wasm.numThreads = 1;
 
 const ME = 'me', SAMPLE_CACHE = 'narrator-myvoice-v1', SAMPLE_URL = new URL('./myvoice/sample.wav', import.meta.url).href, HEARD_URL = new URL('./myvoice/heard.bin', import.meta.url).href;
 
-let session = null, vocab = null, loading = null, job = 0, abort = null;
+let session = null, vocab = null, loading = null, job = 0, abort = null, generation = 0;
 let cloner = null, cloning = null, learned = 0; // learned: which recording the cloner knows (its date)
 const voices = {};
+const cancelled = () => { const e = new Error('Cancelled'); e.name = 'AbortError'; return e; };
 
 async function openCache() { try { return await caches.open(CACHE); } catch (e) { return null; } }
+const cacheQueues = new Map();
+async function putIfCurrent(cache, url, response, g) {
+  if (!cache || g !== generation) return false;
+  const prior = cacheQueues.get(url) || Promise.resolve();
+  const write = prior.catch(() => {}).then(async () => {
+    if (g !== generation) return false;
+    try {
+      await cache.put(url, response);
+      if (g !== generation) { try { await cache.delete(url); } catch (_) {} return false; }
+      return true;
+    } catch (_) { return false; }
+  });
+  cacheQueues.set(url, write);
+  try { return await write; } finally { if (cacheQueues.get(url) === write) cacheQueues.delete(url); }
+}
 
-async function fetchModel(onBytes) {
+async function fetchModel(onBytes, g = generation) {
   const cache = await openCache();
-  try { const hit = cache && await cache.match(MODEL_URL); if (hit) { const b = new Uint8Array(await hit.arrayBuffer()); if (b.length === MODEL_SIZE) { onBytes(b.length, b.length); return b; } } } catch (e) {}
+  if (g !== generation) throw cancelled();
+  try { const hit = cache && await cache.match(MODEL_URL); if (hit) { const b = new Uint8Array(await hit.arrayBuffer()); if (g !== generation) throw cancelled(); if (b.length === MODEL_SIZE) { onBytes(b.length, b.length); return b; } } } catch (e) { if (e?.name === 'AbortError') throw e; }
+  if (g !== generation) throw cancelled();
   abort = new AbortController(); // the page can stop the download ('cancel')
   const res = await fetch(MODEL_URL, { signal: abort.signal });
+  if (g !== generation) throw cancelled();
   if (!res.ok) throw new Error('Could not download the voice model (' + res.status + ')');
   const total = +res.headers.get('Content-Length') || MODEL_SIZE;
   const out = new Uint8Array(total), reader = res.body.getReader();
   let got = 0;
   for (;;) {
     const { done, value } = await reader.read(); if (done) break;
+    if (g !== generation) throw cancelled();
     out.set(value, got); got += value.length; onBytes(got, total);
   }
+  if (g !== generation) throw cancelled();
   const model = got === total ? out : out.slice(0, got);
   abort = null;
-  try { if (cache) await cache.put(MODEL_URL, new Response(model)); } catch (e) {}
+  await putIfCurrent(cache, MODEL_URL, new Response(model), g);
   return model;
 }
 
@@ -49,18 +70,25 @@ function reporter(engine) {
   let last = 0;
   return (done, total) => { const now = performance.now(); if (now - last > 120 || done >= total) { last = now; postMessage({ t: 'progress', engine, done, total }); } };
 }
-const failed = (e, engine) => { abort = null; if (e?.name !== 'AbortError') postMessage({ t: 'error', engine, own: !!e?.own, msg: String(e && e.message || e) }); };
+const failed = (e, engine) => { if (e?.name !== 'AbortError') postMessage({ t: 'error', engine, own: !!e?.own, msg: String(e && e.message || e) }); };
 
 function load() {
   if (loading) return loading;
-  loading = (async () => {
+  const g = generation;
+  const promise = (async () => {
     vocab = await (await fetch(new URL('./vocab.json', import.meta.url))).json();
-    let model = await fetchModel(reporter('kokoro'));
+    if (g !== generation) throw cancelled();
+    let model = await fetchModel(reporter('kokoro'), g);
+    if (g !== generation) throw cancelled();
     postMessage({ t: 'status', msg: 'Starting the voice engine…' });
-    session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] });
+    const opened = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] });
+    if (g !== generation) { try { opened.release(); } catch (e) {} throw cancelled(); }
+    session = opened;
     model = null;
     postMessage({ t: 'ready', engine: 'kokoro' });
-  })().catch(e => { loading = null; failed(e, 'kokoro'); e.told = true; throw e; });
+  })();
+  loading = promise;
+  promise.catch(e => { if (loading === promise) loading = null; if (g === generation) failed(e, 'kokoro'); e.told = true; });
   return loading;
 }
 
@@ -69,39 +97,51 @@ function load() {
 // the page can tell from that one whether the whole model is here.
 async function loadCloner() {
   if (cloning) return cloning;
-  cloning = (async () => {
+  const g = generation;
+  const promise = (async () => {
     const cache = await openCache(), loose = new Map(), report = reporter('clone');
     const saved = async f => { try { const r = cache && await cache.match(CLONE_URL + f); if (r) { const b = new Uint8Array(await r.arrayBuffer()); if (b.length === CLONE_FILES[f]) return b; } } catch (e) {} return null; };
     const grab = async (f, onBytes) => {
+      if (g !== generation) throw cancelled();
       abort = new AbortController();
       const res = await fetch(CLONE_URL + f, { signal: abort.signal });
+      if (g !== generation) throw cancelled();
       if (!res.ok) throw new Error('Could not download the voice cloning model (' + res.status + ')');
       const out = new Uint8Array(CLONE_FILES[f]), reader = res.body.getReader(); let got = 0;
-      for (;;) { const { done, value } = await reader.read(); if (done) break; if (got + value.length > out.length) throw new Error('The voice cloning model download was damaged'); out.set(value, got); got += value.length; onBytes?.(got); }
+      for (;;) { const { done, value } = await reader.read(); if (done) break; if (g !== generation) throw cancelled(); if (got + value.length > out.length) throw new Error('The voice cloning model download was damaged'); out.set(value, got); got += value.length; onBytes?.(got); }
+      if (g !== generation) throw cancelled();
       abort = null;
       if (got !== out.length) throw new Error('The voice cloning model download was cut off');
       return out;
     };
     let done = 0;
     for (const f in CLONE_FILES) {
+      if (g !== generation) throw cancelled();
       if (!await saved(f)) {
         const b = await grab(f, got => report(done + got, CLONE_SIZE));
-        try { if (!cache) throw 0; await cache.put(CLONE_URL + f, new Response(b)); } catch (e) { loose.set(f, b); } // no room or no storage: keep it in memory
+        if (!await putIfCurrent(cache, CLONE_URL + f, new Response(b), g)) loose.set(f, b); // no room or no storage: keep it in memory
       }
       done += CLONE_FILES[f]; report(done, CLONE_SIZE);
     }
+    if (g !== generation) throw cancelled();
     postMessage({ t: 'status', msg: 'Starting the voice cloning engine…' });
     // Files that couldn't be saved are handed over once, then let go to free the memory.
-    cloner = await Cloner.open(ort, async f => { const b = loose.get(f); loose.delete(f); return b || await saved(f) || await grab(f); });
+    const opened = await Cloner.open(ort, async f => { if (g !== generation) throw cancelled(); const b = loose.get(f); loose.delete(f); return b || await saved(f) || await grab(f, null); });
+    if (g !== generation) { opened.release(); throw cancelled(); }
+    cloner = opened;
     learned = 0;
     postMessage({ t: 'ready', engine: 'clone' });
-  })().catch(e => { cloning = null; failed(e, 'clone'); e.told = true; throw e; });
-  return cloning;
+  })();
+  cloning = promise;
+  promise.catch(e => { if (cloning === promise) cloning = null; if (g === generation) failed(e, 'clone'); e.told = true; });
+  return promise;
 }
 // Listens to the recording from the "Make my voice" page (once, until it's recorded again).
 async function learnMe(date) {
+  const g = generation;
   if (learned === date && cloner.voice) return;
   let cache = null, hit = null; try { cache = await caches.open(SAMPLE_CACHE); hit = await cache.match(SAMPLE_URL); } catch (e) {}
+  if (g !== generation) throw cancelled();
   if (!hit) throw Object.assign(new Error('Your voice recording isn\'t on this device anymore. Record it again on the Voices tab.'), { own: true });
   postMessage({ t: 'status', msg: 'Listening to your recording…' });
   // What it hears is saved next to the recording (and deleted with it), so this is quick next time.
@@ -109,13 +149,16 @@ async function learnMe(date) {
   try { const r = await cache.match(HEARD_URL); if (r && r.headers.get('X-Recorded') === String(date)) heard = new Float32Array(await r.arrayBuffer()); } catch (e) {}
   if (!heard?.length) {
     heard = await cloner.hear(readWav(await hit.arrayBuffer()));
-    try { await cache.put(HEARD_URL, new Response(heard, { headers: { 'X-Recorded': String(date) } })); } catch (e) {}
+    await putIfCurrent(cache, HEARD_URL, new Response(heard, { headers: { 'X-Recorded': String(date) } }), g);
   }
+  if (g !== generation) throw cancelled();
   await cloner.learn(heard);
+  if (g !== generation) throw cancelled();
   learned = date;
 }
 
 async function voice(name, mixes) {
+  const g = generation;
   if (voices[name]) return voices[name];
   // A mixed voice ("mix:..."), made on the page from two or more built-in voices: [[voice, weight], ...].
   // Kokoro's voices are lists of numbers describing a voice's style, so a weighted average of them
@@ -131,8 +174,11 @@ async function voice(name, mixes) {
   const url = `${HF}voices/${name}.bin`, cache = await openCache();
   let res = null;
   try { res = cache && await cache.match(url); } catch (e) {}
-  if (!res) { res = await fetch(url); if (!res.ok) throw new Error('Could not download that voice'); try { if (cache) await cache.put(url, res.clone()); } catch (e) {} }
-  return voices[name] = new Float32Array(await res.arrayBuffer());
+  if (g !== generation) throw cancelled();
+  if (!res) { res = await fetch(url); if (!res.ok) throw new Error('Could not download that voice'); if (g !== generation) throw cancelled(); await putIfCurrent(cache, url, res.clone(), g); }
+  const bytes = await res.arrayBuffer();
+  if (g !== generation) throw cancelled();
+  return voices[name] = new Float32Array(bytes);
 }
 // American or British pronunciation: from the voice's name (af_..., bm_...), or a mix's main voice.
 const langOf = (name, mixes) => ((name.startsWith('mix:') ? mixes?.[name]?.[0]?.[0] : name) || 'a')[0] === 'b' ? 'b' : 'a';
@@ -238,5 +284,5 @@ onmessage = e => {
   if (m.t === 'speak') { job = m.id; speak(m.id, m.text, m.voice, m.speed, m.from || 0, m.cast || null, m.mixes || {}, m.mine || 1).catch(err => { if (!err?.told && m.id === job) failed(err); }); }
   if (m.t === 'stop') job = -1;
   if (m.t === 'cancel') { job = -1; abort?.abort(); } // stop the model download; a half-finished file isn't kept
-  if (m.t === 'unload') { job = -1; try { session?.release(); } catch (e) {} session = null; loading = null; cloner?.release(); cloner = cloning = null; learned = 0; for (const k in voices) delete voices[k]; }
+  if (m.t === 'unload') { generation++; job = -1; abort?.abort(); abort = null; try { session?.release(); } catch (e) {} session = null; loading = null; cloner?.release(); cloner = cloning = null; learned = 0; for (const k in voices) delete voices[k]; }
 };
